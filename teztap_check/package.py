@@ -1,0 +1,104 @@
+"""Пакет франшизы: какие файлы в папке, какой тип игры, раунды."""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+from pathlib import Path
+
+from .deck import Deck
+from .reading import Round, rounds
+
+KIND_NAMES = {"classic": "классика", "themed": "тематика", "music": "музыкальный", "final": "финал"}
+
+
+@dataclass
+class Package:
+    path: Path
+    deck: Deck
+    kind: "str | None"
+    number: "int | None"
+    order: list
+    rounds: list
+    notes: list                      # (слайд, текст): заставка чужого раунда
+    answers_docx: "Path | None"
+    readable: bool                   # False: раунды есть, вопросов ноль («мем»)
+
+    def xml(self, n: int) -> str:
+        """XML слайда по номеру (с 1)."""
+        return self.deck.text(self.order[n - 1])
+
+    def close(self) -> None:
+        self.deck.close()
+
+    def __enter__(self) -> "Package":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+
+def nfc(text: str) -> str:
+    return unicodedata.normalize("NFC", text)
+
+
+def detect_kind(name: str) -> "tuple[str | None, int | None]":
+    """Тип и номер из имени файла: «TT_259_классика_ӘУ_101226.pptx» → ("classic", 259)."""
+    flat = re.sub(r"\s+", "", nfc(name).lower())
+    m = re.search(r"tt_(\d+)_", flat)
+    if not m:
+        return None, None
+    number = int(m.group(1))
+    if "финал" in flat:
+        return "final", number
+    if "классика" in flat:
+        return "classic", number
+    if "әнменәнші" in flat:
+        return "music", number
+    return "themed", number
+
+
+def _visible(folder: Path, ext: str) -> list:
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and p.suffix.lower() == ext and not p.name.startswith(("~$", ".")))
+
+
+def find_files(target: Path) -> "tuple[Path, Path | None, list[str]]":
+    """Презентация, файл ответов и предупреждения. target — pptx или папка пакета."""
+    target, warnings = Path(target).expanduser(), []
+    if target.is_file():
+        pptx, folder = target, target.parent
+    elif target.is_dir():
+        folder = target
+        found = _visible(folder, ".pptx")
+        if not found:
+            raise FileNotFoundError(f"В папке «{folder}» нет презентации .pptx")
+        pptx = max(found, key=lambda p: p.stat().st_mtime)
+        if len(found) > 1:
+            others = ", ".join(p.name for p in found if p != pptx)
+            warnings.append(f"в папке несколько презентаций — проверяю самую свежую «{pptx.name}»; ещё есть: {others}")
+    else:
+        raise FileNotFoundError(f"Нет такого файла или папки: «{target}»")
+    keys = [p for p in _visible(folder, ".docx") if "жауап" in nfc(p.name).lower()]
+    if len(keys) == 1:
+        return pptx, keys[0], warnings
+    if keys:
+        warnings.append("файл ответов: в папке их несколько (" + ", ".join(p.name for p in keys)
+                        + ") — сверка с файлом ответов не делалась, укажите нужный")
+    else:
+        warnings.append("файл ответов (.docx с «жауап» в имени) не найден — сверка с файлом ответов не делалась")
+    return pptx, None, warnings
+
+
+def load(pptx: Path, docx: "Path | None" = None, kind: "str | None" = None) -> Package:
+    pptx = Path(pptx)
+    found_kind, number = detect_kind(pptx.name)
+    if found_kind is None:                      # имя файла без «TT_» — бывает, что тип и номер в имени папки
+        found_kind, number = detect_kind(pptx.parent.name + "_")
+    deck = Deck(pptx)
+    notes: list = []
+    found = rounds(deck, notes)
+    return Package(path=pptx, deck=deck, kind=kind or found_kind, number=number, order=deck.slide_order(),
+                   rounds=found, notes=notes, answers_docx=Path(docx) if docx else None,
+                   readable=any(r.questions for r in found))

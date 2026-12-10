@@ -1,0 +1,76 @@
+{
+  "_comment": "Общее для игр всех типов. Маркер ищется в тексте слайда: нижний регистр, пробелы схлопнуты. Важность: critical — критично, important — важно, minor — мелочь.",
+  "required": [
+    {
+      "id": "disclaimer",
+      "marker": "мұқият болыңыз",
+      "name": "Дисклеймер «Мұқият болыңыз!»",
+      "severity": "critical"
+    },
+    {
+      "id": "rules",
+      "marker": "сұрақты тыңдаңыз",
+      "name": "Правила «Ойын барысы»",
+      "severity": "critical"
+    },
+    {
+      "id": "order",
+      "marker": "тапсырыс беруді ұмытпаңыздар",
+      "name": "«Тапсырыс беруді ұмытпаңыздар»",
+      "severity": "critical"
+    },
+    {
+      "id": "stories",
+      "marker": "insta stories байқауы",
+      "name": "«Insta stories байқауы»",
+      "severity": "critical"
+    },
+    {
+      "id": "stories_winner",
+      "marker": "insta stories байқау жеңімпазы",
+      "name": "«Insta stories байқау жеңімпазы»",
+      "severity": "critical"
+    },
+    {
+      "id": "midscore",
+      "marker": "аралық ұпайлар",
+      "name": "«Аралық ұпайлар»",
+      "severity": "critical"
+    },
+    {
+      "id": "total",
+      "marker": "жалпы ұпайлар",
+      "name": "«Жалпы ұпайлар»",
+      "severity": "critical"
+    },
+    {
+      "id": "partners",
+      "marker": "серіктестеріміз",
+      "name": "«Серіктестеріміз»",
+      "severity": "critical"
+    }
+  ],
+  "full_slide": {
+    "shapes": 9,
+    "videos": 2,
+    "audios": 1,
+    "clicks": 3
+  },
+  "promo_count": 2,
+  "severity": {
+    "labels": "important",
+    "highlights": "critical",
+    "repeat": "critical",
+    "answer_key": "critical",
+    "timers": "critical",
+    "media": "critical",
+    "round_titles": "important",
+    "ending": "critical",
+    "repeat_promise": "critical",
+    "repeat_scheme": "minor",
+    "scripts": "important",
+    "title": "important",
+    "promo": "minor",
+    "template_diff": "minor"
+  }
+}

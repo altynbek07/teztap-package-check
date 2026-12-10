@@ -1,0 +1,25 @@
+{
+  "name": "финал",
+  "rounds": [7, 7, 7, 9, 4, 8],
+  "rounds_severity": "critical",
+  "repeat_in": [1, 2, 3, 4, 5],
+  "ending": [
+    {
+      "marker": "3-oryn",
+      "name": "3-орын"
+    },
+    {
+      "marker": "2-oryn",
+      "name": "2-орын"
+    },
+    {
+      "marker": "1-oryn",
+      "name": "1-орын"
+    }
+  ],
+  "foreign_ending": [
+    "liga",
+    "үздік капитан"
+  ],
+  "round_titles": "all"
+}

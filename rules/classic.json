@@ -1,0 +1,28 @@
+{
+  "name": "классика",
+  "rounds": [7, 7, 7, 9, 4, 7],
+  "rounds_severity": "critical",
+  "repeat_in": [1, 2, 3, 4, 5],
+  "ending": [
+    {
+      "marker": "үздік капитан",
+      "name": "«Үздік капитан»"
+    },
+    {
+      "marker": "ashyq liga",
+      "name": "ashyq liga"
+    },
+    {
+      "marker": "jogary liga",
+      "name": "jogary liga"
+    },
+    {
+      "marker": "super liga",
+      "name": "super liga"
+    }
+  ],
+  "foreign_ending": [
+    "oryn"
+  ],
+  "round_titles": "all"
+}
