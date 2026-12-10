@@ -21,5 +21,13 @@
     "liga",
     "үздік капитан"
   ],
-  "round_titles": "bare"
+  "round_titles": "bare",
+  "round_variants": [
+    {
+      "_comment": "Shazam: 5 исполнителей по 3 попытки, ответ сразу после попыток",
+      "marker": "shazam",
+      "questions": 15,
+      "answers_inside": true
+    }
+  ]
 }

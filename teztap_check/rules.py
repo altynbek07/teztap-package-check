@@ -35,6 +35,7 @@ class Rules:
     promo_count: int = 0
     round_titles: str = "all"                        # "all" | "bare" | "none"
     severity: dict = field(default_factory=dict)     # важность по имени проверки
+    round_variants: list = field(default_factory=list)   # раунды со своей раскладкой: {"marker", "questions", …}
 
     def sev(self, check: str) -> str:
         return self.severity.get(check, "important")
@@ -64,4 +65,5 @@ def load_rules(kind: "str | None") -> Rules:
         promo_count=own.get("promo_count", common["promo_count"]),
         round_titles=own.get("round_titles", "all"),
         severity={**common["severity"], **own.get("severity", {})},
+        round_variants=own.get("round_variants", []),
     )

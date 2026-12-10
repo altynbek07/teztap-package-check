@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from . import answer_key, highlights, labels, media, repeat, round_titles, timers
+from . import (answer_key, ending, highlights, labels, media, promo, repeat, repeat_promise, required, round_titles,
+               scripts, skeleton, template_diff, timers, title)
 
-ALL = [repeat, answer_key, highlights, timers, media, labels, round_titles]
+ALL = [skeleton, required, ending, repeat_promise, repeat, answer_key, highlights, timers, media, labels,
+       round_titles, scripts, title, promo]
 
 
-def run_all(pkg, rules) -> list:
+def run_all(pkg, rules, previous_folder=None) -> list:
+    """Все проверки; previous_folder — папка с прошлыми пакетами для сравнения шаблона (необязательно)."""
     out = []
     for check in ALL:
         out += check.run(pkg, rules)
-    return out
+    return out + template_diff.run(pkg, rules, template_diff.previous_package(pkg, previous_folder))

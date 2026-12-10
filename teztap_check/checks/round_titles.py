@@ -14,11 +14,13 @@ from ..finding import Finding
 from ..reading import ROMAN_OF, round_intros, slide_text
 
 CHECK = "round_titles"
+# латинская буква вместо такой же кириллической — дело проверки scripts, название от этого не «другое»
+LOOKALIKE = str.maketrans("ABCEHIKMOPTXY", "АВСЕНІКМОРТХУ")
 
 
 def title_key(name: str) -> str:
     """Название раунда для сравнения: заглавные, без пробелов и знаков."""
-    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", name).upper().replace("I", "І"))
+    return re.sub(r"[\W_]+", "", unicodedata.normalize("NFC", name).upper().translate(LOOKALIKE))
 
 
 def title_video(deck, part: str) -> "int | None":

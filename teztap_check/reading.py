@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import html
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 from lxml import etree
@@ -123,6 +124,38 @@ def slide_text(deck: Deck, part: str) -> str:
 def visible_text(deck: Deck, part: str) -> str:
     """Текст слайда по фигурам, через « / », пробелы схлопнуты."""
     return " / ".join(" ".join(s.text.split()) for s in shapes(deck.text(part)) if s.text.strip())
+
+
+def norm(text: str) -> str:
+    """Текст для поиска маркеров: NFC, нижний регистр, пробелы схлопнуты."""
+    return " ".join(unicodedata.normalize("NFC", text).lower().split())
+
+
+QUESTION_MARK = re.compile(r"(\d{1,2})(?:\.(\d))?-СҰРАҚ")
+
+
+def question_id(xml: str) -> tuple | None:
+    """Номер вопроса на слайде. Музыкальный шаблон: надпись «4-СҰРАҚ» или «1.2-СҰРАҚ» → (4,) или (1, 2).
+    Остальные: ряд кружков «1 2 3 … 7» внизу слайда, пройденные и текущий — жирные → (3,).
+    None — номера нет или в ряду ничего не выделено."""
+    for s in shapes(xml):
+        mark = QUESTION_MARK.fullmatch(s.text.replace(" ", ""))
+        if mark:
+            return tuple(int(g) for g in mark.groups() if g)
+    bold = [int(m.group(2)) for m in re.finditer(r"<a:rPr\b([^>]*)>(?:(?!<a:t>).)*?<a:t>(\d{1,2})</a:t>", xml, re.S)
+            if 'b="1"' in m.group(1)]
+    row = re.findall(r"<a:t>(\d{1,2})</a:t>", xml)
+    return (max(bold),) if bold and len(row) >= 3 else None
+
+
+def question_count(xml_of, slides: list[int]) -> int:
+    """Сколько вопросов на этих слайдах: по номерам вопросов (вопрос или ответ может занимать два слайда).
+    Номера не читаются, идут не по порядку или не с первого подряд — по слайдам. xml_of(номер слайда) → XML."""
+    ids = [question_id(xml_of(n)) for n in slides]
+    if not ids or None in ids or ids != sorted(ids):
+        return len(slides)
+    first = sorted({i[0] for i in ids})
+    return len(set(ids)) if first == list(range(1, len(first) + 1)) else len(slides)
 
 
 def highlighted(xml: str) -> list[str]:

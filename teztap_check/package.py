@@ -11,6 +11,7 @@ from .deck import Deck
 from .reading import Round, rounds
 
 ANSWER_WORDS = ("жауап", "zhauap")      # так франшиза называет файл ответов
+MUSIC_WORDS = ("әнменәнші", "кпоп", "kpop")   # музыкальные игры в имени файла
 KIND_NAMES = {"classic": "классика", "themed": "тематика", "music": "музыкальный", "final": "финал"}
 
 
@@ -55,7 +56,7 @@ def detect_kind(name: str) -> "tuple[str | None, int | None]":
         return "final", number
     if "классика" in flat:
         return "classic", number
-    if "әнменәнші" in flat:
+    if any(word in flat for word in MUSIC_WORDS):
         return "music", number
     return "themed", number
 

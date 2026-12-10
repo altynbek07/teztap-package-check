@@ -15,6 +15,7 @@ from factory import Slide, classic, make_pptx
     ("TT_258_әнменәнші_Тек қайырмалар_ӘО_081226.pptx", "music", 258),
     ("TT_241_қазақәлемі_НЕ_251026 1.pptx", "themed", 241),
     (unicodedata.normalize("NFD", "TT_257_саяхат_ӘҚ_061226.pptx"), "themed", 257),
+    ("TT_222_кпоп_А_180826.pptx", "music", 222),
     ("презентация.pptx", None, None),
 ])
 def test_detect_kind(name, kind, number):

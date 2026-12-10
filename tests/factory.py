@@ -199,12 +199,17 @@ def question_text(r: int, q: int) -> str:
 
 
 def number_row(count: int, current: int) -> list:
-    """Ряд номеров вопросов внизу слайда: текущий — жирный."""
-    return [(str(i), 'b="1"') if i == current else str(i) for i in range(1, count + 1)]
+    """Ряд номеров вопросов внизу слайда: пройденные и текущий — жирные."""
+    return [(str(i), 'b="1"') if i <= current else str(i) for i in range(1, count + 1)]
 
 
 def question(r: int, q: int, count: int) -> Slide:
     return Slide([f"{r}-КЕЗЕҢ", question_text(r, q)] + number_row(count, q))
+
+
+def chance(r: int, song: int, n: int) -> Slide:
+    """Попытка раунда Shazam музыкального шаблона: «1.2-СҰРАҚ»."""
+    return Slide([f"{r}-КЕЗЕҢ", f"{song}.{n}-СҰРАҚ", f"{n}-мүмкіндік. Орындаушыны атаңыз."])
 
 
 def answer(r: int, q: int, count: int) -> Slide:
