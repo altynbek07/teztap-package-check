@@ -1,0 +1,48 @@
+"""«Так задумано»: находки, которые редактор подтвердил для этого пакета.
+
+Файл «<имя пакета>.проверка.json» лежит рядом с презентацией у редактора, не в плагине. Исправленная копия
+«… түзетілді.pptx» пользуется тем же файлом. Исключения для всех пакетов вносятся в правила."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+FIXED_SUFFIX = re.compile(r" түзетілді(?: \d+)?$")
+LIST = "подтверждено"
+
+
+def base_stem(pptx: Path) -> str:
+    """Имя пакета без расширения и без пометки исправленной копии."""
+    return FIXED_SUFFIX.sub("", Path(pptx).stem)
+
+
+def acks_path(pptx: Path) -> Path:
+    return Path(pptx).with_name(base_stem(pptx) + ".проверка.json")
+
+
+def load_acks(pptx: Path, warnings: "list | None" = None) -> dict:
+    """Ключ находки → запись. Файл испорчен — пусто и предупреждение."""
+    path = acks_path(pptx)
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return {a["ключ"]: a for a in data[LIST]}
+    except (ValueError, KeyError, TypeError):
+        if warnings is not None:
+            warnings.append(f"файл «{path.name}» не читается — подтверждённые находки не учтены")
+        return {}
+
+
+def add_ack(pptx: Path, key: str, reason: str, today: str, text: str = "") -> None:
+    acks = load_acks(pptx)
+    acks[key] = {"ключ": key, "причина": reason, "дата": today, "находка": text}
+    acks_path(pptx).write_text(json.dumps({LIST: list(acks.values())}, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+
+
+def split(findings: list, acks: dict) -> tuple:
+    """(открытые, подтверждённые редактором)."""
+    return [f for f in findings if f.key not in acks], [f for f in findings if f.key in acks]

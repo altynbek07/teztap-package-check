@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .deck import Deck
-from .reading import Round, rounds
+from .reading import rounds
 
 ANSWER_WORDS = ("жауап", "zhauap")      # так франшиза называет файл ответов
 MUSIC_WORDS = ("әнменәнші", "кпоп", "kpop")   # музыкальные игры в имени файла
