@@ -288,3 +288,25 @@ def find(slides: list, needle: str) -> int:
         if any(needle in (t if isinstance(t, str) else t[0]) for t in s.texts):
             return i
     raise LookupError(needle)
+
+
+def where(slides: list, r: int, q: int, which: int = 0) -> int:
+    """Индекс слайда вопроса q раунда r: which 0 — вопрос, 1 — повтор (или ответ, если повтора нет), 2 — ответ."""
+    hits = [i for i, s in enumerate(slides) if question_text(r, q) in s.texts]
+    return hits[which]
+
+
+def answer_key(counts: list) -> dict:
+    """Файл ответов исправного пакета: раунд → строки."""
+    return {r: [f"Ответ{r}х{q}" for q in range(1, count + 1)] for r, count in enumerate(counts, 1)}
+
+
+def make_docx(folder: Path, answers: dict, name: str = "TT_900_Жауаптар.docx") -> Path:
+    """Файл ответов: по абзацу «N-кезең» и строки ответов под ним."""
+    paras = "".join(f"<w:p><w:r><w:t>{escape(line)}</w:t></w:r></w:p>"
+                    for r, lines in answers.items() for line in [f"{r}-кезең"] + [f"{i}. {a}" for i, a in enumerate(lines, 1)])
+    path = Path(folder) / name
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("word/document.xml", '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.'
+                   f'openxmlformats.org/wordprocessingml/2006/main"><w:body>{paras}</w:body></w:document>')
+    return path

@@ -47,6 +47,19 @@ def test_one_docx_is_taken(tmp_path):
     assert find_files(tmp_path)[1] is not None
 
 
+def test_single_docx_with_any_name_is_the_answer_key(tmp_path):
+    make_pptx(tmp_path, classic())
+    (tmp_path / "TT_900_классика_ХХ_010127.docx").write_bytes(b"x")
+    assert find_files(tmp_path)[1] is not None
+
+
+def test_named_answer_key_wins_over_other_docx(tmp_path):
+    make_pptx(tmp_path, classic())
+    (tmp_path / "сценарий.docx").write_bytes(b"x")
+    (tmp_path / "zhauap_900.docx").write_bytes(b"x")
+    assert find_files(tmp_path)[1].name == "zhauap_900.docx"
+
+
 def test_several_pptx_takes_newest_and_warns(tmp_path):
     import os
     old = make_pptx(tmp_path, classic(), "TT_899_классика_ХХ_010127.pptx")

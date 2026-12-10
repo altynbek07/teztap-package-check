@@ -10,6 +10,7 @@ from pathlib import Path
 from .deck import Deck
 from .reading import Round, rounds
 
+ANSWER_WORDS = ("жауап", "zhauap")      # так франшиза называет файл ответов
 KIND_NAMES = {"classic": "классика", "themed": "тематика", "music": "музыкальный", "final": "финал"}
 
 
@@ -80,14 +81,17 @@ def find_files(target: Path) -> "tuple[Path, Path | None, list[str]]":
             warnings.append(f"в папке несколько презентаций — проверяю самую свежую «{pptx.name}»; ещё есть: {others}")
     else:
         raise FileNotFoundError(f"Нет такого файла или папки: «{target}»")
-    keys = [p for p in _visible(folder, ".docx") if "жауап" in nfc(p.name).lower()]
+    keys = _visible(folder, ".docx")
+    if len(keys) > 1:                            # несколько docx — берём тот, что назван файлом ответов
+        named = [p for p in keys if any(w in nfc(p.name).lower() for w in ANSWER_WORDS)]
+        keys = named or keys
     if len(keys) == 1:
         return pptx, keys[0], warnings
     if keys:
-        warnings.append("файл ответов: в папке их несколько (" + ", ".join(p.name for p in keys)
+        warnings.append("файл ответов: в папке несколько .docx (" + ", ".join(p.name for p in keys)
                         + ") — сверка с файлом ответов не делалась, укажите нужный")
     else:
-        warnings.append("файл ответов (.docx с «жауап» в имени) не найден — сверка с файлом ответов не делалась")
+        warnings.append("файл ответов (.docx) в папке не найден — сверка с файлом ответов не делалась")
     return pptx, None, warnings
 
 
