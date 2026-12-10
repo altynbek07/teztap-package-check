@@ -1,0 +1,144 @@
+"""Команда проверки пакета.
+
+    check <папка|pptx> [--docx F] [--kind K] [--previous ПАПКА]   отчёт; код 0 — критичного нет, 1 — есть
+    pairs <папка|pptx> [--docx F]                                  все пары «вопрос — ответ — строка файла»
+    fix   <папка|pptx> --only labels,highlights,timers             починки в копии «… түзетілді.pptx»
+    ack   <папка|pptx> <ключ> --reason "…"                         «так задумано» для этого пакета
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import re
+import sys
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from . import acks, fixes, report
+from .answers import question_answer_pairs
+from .checks import answer_key, run_all
+from .finding import CRITICAL, FIXES
+from .package import KIND_NAMES, find_files, load
+from .rules import load_rules, rules_date
+
+VERSION_URL = "https://raw.githubusercontent.com/altynbek07/teztap-package-check/main/VERSION"
+UPDATE_HINT = "обновите плагин (/plugin → Marketplaces → teztap → Update) и перезапустите проверку"
+
+
+def version_note(timeout: float = 3.0) -> str:
+    """Пусто — правила свежие. Иначе строка для шапки отчёта: вышли новые или проверить не удалось."""
+    try:
+        with urllib.request.urlopen(VERSION_URL, timeout=timeout) as reply:
+            remote = reply.read(64).decode("utf-8", "replace").strip()
+    except (OSError, ValueError):
+        remote = ""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", remote):
+        return "Не удалось проверить, свежие ли правила (нет связи с GitHub) — проверка идёт по установленным."
+    if remote > rules_date():
+        return f"Вышли новые правила от {report.ru_date(remote)}: {UPDATE_HINT}."
+    return ""
+
+
+def _open(args):
+    """Пакет и предупреждения по аргументам команды."""
+    pptx, docx, warnings = find_files(Path(args.target))
+    if getattr(args, "docx", None):
+        docx = Path(args.docx).expanduser()
+        warnings = [w for w in warnings if "файл ответов" not in w]
+        if not docx.exists():
+            raise FileNotFoundError(f"Нет файла ответов: «{docx}»")
+    try:
+        return load(pptx, docx, getattr(args, "kind", None)), warnings
+    except (zipfile.BadZipFile, KeyError) as error:
+        raise FileNotFoundError(f"Файл «{pptx.name}» не открывается как презентация .pptx ({error})")
+
+
+def _findings(pkg, previous=None) -> list:
+    return run_all(pkg, load_rules(pkg.kind), Path(previous).expanduser() if previous else None)
+
+
+def check(args) -> int:
+    pkg, warnings = _open(args)
+    with pkg:
+        if args.previous and not Path(args.previous).expanduser().is_dir():
+            warnings.append(f"папки прошлых пакетов «{args.previous}» нет — сравнение с прошлым пакетом не делалось")
+        found = _findings(pkg, args.previous)
+        open_, confirmed = acks.split(found, acks.load_acks(pkg.path, warnings))
+        note = "" if args.offline else version_note()
+        print(report.render(pkg, open_, confirmed, warnings, note, rules_date(), answer_key.compare(pkg)[1]), end="")
+    return 1 if any(f.severity == CRITICAL for f in open_) else 0
+
+
+def pairs(args) -> int:
+    pkg, warnings = _open(args)
+    with pkg:
+        print("\n".join([f"! {w}" for w in warnings] + question_answer_pairs(pkg)))
+    return 0
+
+
+def fix(args) -> int:
+    pptx = find_files(Path(args.target))[0]
+    only = {name.strip() for name in args.only.split(",") if name.strip()}
+    target, done = fixes.apply(pptx, only)
+    if not target:
+        print("Чинить нечего: таких ошибок в пакете нет. Копия не создавалась.")
+        return 0
+    print(f"Исходный файл не изменён. Исправленная копия: {target}")
+    print("\n".join(f" - {line}" for line in done))
+    print("Теперь проверьте копию ещё раз (check).")
+    return 0
+
+
+def ack(args) -> int:
+    pkg, _ = _open(args)
+    with pkg:
+        finding = next((f for f in _findings(pkg) if f.key == args.key), None)
+        if not finding:
+            raise ValueError(f"находки с ключом «{args.key}» в этом пакете нет — ключ стоит в отчёте в квадратных скобках")
+        acks.add_ack(pkg.path, finding.key, args.reason, datetime.date.today().isoformat(), finding.text)
+    print(f"Записано в «{acks.acks_path(pkg.path).name}»: {finding.text} — так задумано ({args.reason}).")
+    return 0
+
+
+def parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="teztap-check", description="Проверка пакета TEZTAP на ошибки")
+    sub = p.add_subparsers(dest="command", required=True)
+    c = sub.add_parser("check", help="проверить пакет")
+    c.add_argument("target", help="папка пакета или файл .pptx")
+    c.add_argument("--docx", help="файл ответов, если он не один в папке")
+    c.add_argument("--kind", choices=sorted(KIND_NAMES), help="тип игры, если не распознан по имени файла")
+    c.add_argument("--previous", help="папка с прошлыми пакетами — сравнить служебные слайды с прошлым пакетом типа")
+    c.add_argument("--offline", action="store_true", help="не проверять, вышли ли новые правила")
+    c.set_defaults(run=check)
+    s = sub.add_parser("pairs", help="все пары «вопрос — ответ на слайде — строка файла ответов»")
+    s.add_argument("target")
+    s.add_argument("--docx")
+    s.set_defaults(run=pairs)
+    f = sub.add_parser("fix", help="починить в копии файла")
+    f.add_argument("target")
+    f.add_argument("--only", required=True, help="что чинить, через запятую: " + ", ".join(FIXES))
+    f.set_defaults(run=fix)
+    a = sub.add_parser("ack", help="отметить находку «так задумано»")
+    a.add_argument("target")
+    a.add_argument("key", help="ключ находки из отчёта (в квадратных скобках)")
+    a.add_argument("--reason", required=True, help="почему так задумано — словами редактора")
+    a.set_defaults(run=ack)
+    return p
+
+
+def main(argv: "list[str] | None" = None) -> int:
+    for stream in (sys.stdout, sys.stderr):          # консоль Windows бывает cp1251/cp866 — казахские буквы её роняют
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    args = parser().parse_args(argv)
+    try:
+        return args.run(args)
+    except (FileNotFoundError, ValueError, RuntimeError) as error:
+        print(f"Не получилось: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

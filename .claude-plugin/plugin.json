@@ -1,0 +1,21 @@
+{
+  "name": "teztap-package-check",
+  "displayName": "TEZTAP: проверка пакета",
+  "description": "Проверяет пакет игры TEZTAP (презентацию и файл ответов) на ошибки перед отправкой франчайзи: обязательные слайды, концовка, вопросы и ответы, таймеры, надписи раундов. Показывает находки и чинит часть из них в копии файла.",
+  "author": {
+    "name": "TEZTAP Atyrau"
+  },
+  "repository": "https://github.com/altynbek07/teztap-package-check",
+  "keywords": [
+    "teztap",
+    "quiz",
+    "pptx"
+  ],
+  "network": {
+    "hosts": [
+      "raw.githubusercontent.com",
+      "pypi.org",
+      "files.pythonhosted.org"
+    ]
+  }
+}

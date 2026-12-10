@@ -95,4 +95,4 @@ def run(pkg, rules, previous: "Path | None" = None) -> list:
         donor = f" — взять из TT_{old_number}, слайд {n}" if any(m in old_texts[n - 1] for m in needed) else ""
         out.append(Finding(CHECK, sev, f"против TT_{old_number}: пропал слайд «{show}» (был {n}-м){donor}", (),
                            f"пропал:{key[:40]}"))
-    return out
+    return list({f.key: f for f in out}.values())      # одинаковые слайды (два промо-ролика) — одной строкой

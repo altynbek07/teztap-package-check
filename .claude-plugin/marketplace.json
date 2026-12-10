@@ -1,0 +1,13 @@
+{
+  "name": "teztap",
+  "description": "Инструменты TEZTAP для редакторов пакетов игр",
+  "owner": {
+    "name": "TEZTAP Atyrau"
+  },
+  "plugins": [
+    {
+      "name": "teztap-package-check",
+      "source": "./"
+    }
+  ]
+}
