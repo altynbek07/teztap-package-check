@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..finding import IMPORTANT, Finding
 from . import (answer_key, ending, highlights, labels, media, promo, repeat, repeat_promise, required, round_titles,
                scripts, skeleton, template_diff, timers, title)
 
@@ -10,8 +11,17 @@ ALL = [skeleton, required, ending, repeat_promise, repeat, answer_key, highlight
 
 
 def run_all(pkg, rules, previous_folder=None) -> list:
-    """Все проверки; previous_folder — папка с прошлыми пакетами для сравнения шаблона (необязательно)."""
+    """Все проверки; previous_folder — папка с прошлыми пакетами для сравнения шаблона (необязательно).
+    Сбой одной проверки на непривычном пакете не должен стоить редактору всего отчёта."""
+    runs = [(check.CHECK, lambda check=check: check.run(pkg, rules)) for check in ALL]
+    runs.append((template_diff.CHECK, lambda: template_diff.run(
+        pkg, rules, template_diff.previous_package(pkg, previous_folder))))
     out = []
-    for check in ALL:
-        out += check.run(pkg, rules)
-    return out + template_diff.run(pkg, rules, template_diff.previous_package(pkg, previous_folder))
+    for name, run in runs:
+        try:
+            out += run()
+        except Exception as error:                      # noqa: BLE001 — любая ошибка проверки уходит в отчёт
+            out.append(Finding(name, IMPORTANT, f"Проверка «{name}» не выполнилась (ошибка плагина: "
+                               f"{type(error).__name__}: {error}) — остальное проверено; сообщите автору плагина",
+                               (), "сбой"))
+    return out

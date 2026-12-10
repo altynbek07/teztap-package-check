@@ -260,3 +260,15 @@ def test_one_promo_of_two(tmp_path):
     slides = classic()
     del slides[next(i for i, s in enumerate(slides) if s.videos == ["teztap-online-promo-16x9"])]
     assert "только на слайде" in one(check(tmp_path, slides), "promo").text
+
+
+# ---------- устойчивость ----------
+
+def test_crash_of_one_check_does_not_lose_the_rest(tmp_path, monkeypatch):
+    from teztap_check.checks import promo
+    monkeypatch.setattr(promo, "run", lambda pkg, rules: 1 / 0)
+    slides = classic()
+    del slides[find(slides, "АРАЛЫҚ ҰПАЙЛАР")]
+    found = check(tmp_path, slides)
+    assert [f.check for f in found] == ["required", "promo"]
+    assert found[1].severity == "important" and "не выполнилась" in found[1].text

@@ -158,3 +158,11 @@ def test_ack_moves_finding_out_of_the_report(tmp_path, capsys):
 
 def test_ack_of_unknown_key(tmp_path, capsys):
     assert main(["ack", str(broken_classic(tmp_path)), "нет:такого:", "--reason", "x"]) == 2
+
+
+def test_unreadable_kind_is_said_in_the_report(tmp_path, capsys):
+    from factory import Slide
+    make_pptx(tmp_path, [Slide(["I КЕЗЕҢ ЖАТТЫҒУ"]), Slide(["мем без надписи раунда"])], "TT_901_мем_ХХ_010127.pptx")
+    main(["check", str(tmp_path)])
+    out = capsys.readouterr().out
+    assert "вопросы этого типа игры не читаются" in out and "повтор" not in out
