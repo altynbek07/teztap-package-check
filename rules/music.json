@@ -24,10 +24,10 @@
   "round_titles": "bare",
   "round_variants": [
     {
-      "_comment": "Shazam: 5 исполнителей по 3 попытки, ответ сразу после попыток",
+      "_comment": "Shazam: попытки и ответ идут подряд, отдельного блока «ДҰРЫС ЖАУАПТАР» нет",
       "marker": "shazam",
-      "questions": 15,
       "answers_inside": true
     }
-  ]
+  ],
+  "rounds_from_slide": true
 }

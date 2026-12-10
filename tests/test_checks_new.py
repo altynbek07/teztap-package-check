@@ -86,8 +86,8 @@ def test_shazam_round_has_its_own_layout(tmp_path):
 def test_shazam_round_with_a_missing_chance(tmp_path):
     slides = shazam(music())
     del slides[next(i for i, s in enumerate(slides) if "2.2-СҰРАҚ" in s.texts)]
-    assert "вопросов 14, должно быть 15" in one([f for f in check(tmp_path, slides, "music")
-                                                  if f.check == "skeleton"], "skeleton").text
+    f = one([f for f in check(tmp_path, slides, "music") if f.check == "skeleton"], "skeleton")
+    assert "вопросов 14, а заставка раунда обещает 15" in f.text
 
 
 def test_wrong_number_of_rounds(tmp_path):
@@ -272,3 +272,33 @@ def test_crash_of_one_check_does_not_lose_the_rest(tmp_path, monkeypatch):
     found = check(tmp_path, slides)
     assert [f.check for f in found] == ["required", "promo"]
     assert found[1].severity == "important" and "не выполнилась" in found[1].text
+
+
+# ---------- музыкальная игра: число вопросов раунда — с его заставки ----------
+
+def music_round_of(slides, r, count):
+    """Переделать раунд r музыкального пакета на count вопросов, заставка говорит то же."""
+    from factory import MUSIC_NAMES, round_slides
+    a = where(slides, r, 1) - 3
+    b = where(slides, r + 1, 1) - 3
+    slides[a:b] = round_slides(r, MUSIC_NAMES[r - 1], count, False)
+    return slides
+
+
+def test_music_round_follows_the_count_on_its_intro_slide(tmp_path):
+    assert check(tmp_path, music_round_of(music(), 3, 15), "music") == []
+
+
+def test_music_round_shorter_than_its_intro_promises(tmp_path):
+    slides = music_round_of(music(), 3, 15)
+    for which in (1, 0):
+        del slides[where(slides, 3, 15, which)]
+    f = one(check(tmp_path, slides, "music"), "skeleton")
+    assert f.severity == "critical" and "вопросов 14" in f.text and "заставка раунда обещает 15" in f.text
+
+
+def test_classic_intro_promising_another_count_is_reported(tmp_path):
+    slides = classic()
+    slides[where(slides, 2, 1) - 2].texts[2] = "8"
+    f = one(check(tmp_path, slides), "skeleton")
+    assert "заставка раунда обещает 8" in f.text and "вопросов 7" in f.text

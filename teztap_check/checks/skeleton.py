@@ -1,12 +1,30 @@
 """Каркас типа игры: число раундов и вопросов в каждом. Считаем по номерам вопросов, а не по слайдам:
-вопрос или ответ может занимать два слайда."""
+вопрос или ответ может занимать два слайда.
+
+Число вопросов раунда сверяется и с его заставкой («сұрақ / 10»). У музыкальной игры раунды бывают разной длины
+(правило rounds_from_slide): там число вопросов берётся с заставки раунда, а схема типа — только когда заставка молчит."""
 
 from __future__ import annotations
 
+import re
+
 from ..finding import Finding
-from ..reading import norm, question_count, round_intros
+from ..reading import norm, question_count, round_intros, visible_text
 
 CHECK = "skeleton"
+
+
+DECLARED = re.compile(r"сұрақ\s*/\s*(\d{1,2})\b")
+
+
+def declared(pkg, rnd) -> "tuple[int | None, int]":
+    """Сколько вопросов обещает заставка раунда («сұрақ / 10 / секунд / 30»): (число | None, слайд)."""
+    end = min(rnd.slides) if rnd.slides else rnd.intro + 3
+    for n in range(rnd.intro, min(end, len(pkg.order) + 1)):
+        m = DECLARED.search(norm(visible_text(pkg.deck, pkg.order[n - 1])))
+        if m:
+            return int(m.group(1)), n
+    return None, rnd.intro
 
 
 def run(pkg, rules) -> list:
@@ -19,11 +37,14 @@ def run(pkg, rules) -> list:
     names = {number: norm(name) for _, number, name in round_intros(pkg.deck)}
     for rnd, need in zip(pkg.rounds, want):
         variant = next((v for v in rules.round_variants if v["marker"] in names.get(rnd.number, "")), {})
-        need = variant.get("questions", need)
         got = question_count(pkg.xml, rnd.questions)
         if not got:                                # вопросы раунда не читаются («мем») — считать нечего
             continue
-        if got != need:
+        said, where = declared(pkg, rnd)
+        if said and (rules.rounds_from_slide or got == need) and got != said:
+            out.append(Finding(CHECK, sev, f"{rnd.number}-й раунд: вопросов {got}, а заставка раунда обещает {said} "
+                               f"(слайд {where})", (where,), f"{rnd.number}:заставка"))
+        elif got != need and not (rules.rounds_from_slide and said):
             out.append(Finding(CHECK, sev, f"{rnd.number}-й раунд: вопросов {got}, должно быть {need}{usual}",
                                (rnd.intro,), f"{rnd.number}:вопросы"))
         answers = len(rnd.answers)                 # по слайдам: ответ на двух слайдах — не ошибка, меньше — ошибка
