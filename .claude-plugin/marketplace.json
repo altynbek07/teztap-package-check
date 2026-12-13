@@ -7,7 +7,12 @@
   "plugins": [
     {
       "name": "teztap-package-check",
-      "source": "./"
+      "source": "./",
+      "displayName": "TEZTAP: проверка пакета",
+      "author": {
+        "name": "TEZTAP Atyrau",
+        "url": "https://github.com/altynbek07"
+      }
     }
   ]
 }
