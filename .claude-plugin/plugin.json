@@ -15,6 +15,7 @@
   "network": {
     "hosts": [
       "raw.githubusercontent.com",
+      "api.github.com",
       "pypi.org",
       "files.pythonhosted.org"
     ]

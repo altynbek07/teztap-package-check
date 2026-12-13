@@ -24,16 +24,33 @@ from .package import KIND_NAMES, find_files, load
 from .rules import load_rules, rules_date
 
 VERSION_URL = "https://raw.githubusercontent.com/altynbek07/teztap-package-check/main/VERSION"
-UPDATE_HINT = "обновите плагин (/plugin → Marketplaces → teztap → Update) и перезапустите проверку"
+BUILD_URL = "https://api.github.com/repos/altynbek07/teztap-package-check/commits/main"
+UPDATE_HINT = "обновите плагин и перезапустите проверку"
+
+
+def installed_build() -> "str | None":
+    """Сборка установленного плагина: Claude кладёт его в папку с именем коммита. Запуск из исходников — None."""
+    name = Path(__file__).resolve().parent.parent.name
+    return name if re.fullmatch(r"[0-9a-f]{12,40}", name) else None
+
+
+def _fetch(url: str, timeout: float, accept: str = "") -> str:
+    try:
+        request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "teztap-package-check"})
+        with urllib.request.urlopen(request, timeout=timeout) as reply:
+            return reply.read(64).decode("utf-8", "replace").strip()
+    except (OSError, ValueError):
+        return ""
 
 
 def version_note(timeout: float = 3.0) -> str:
-    """Пусто — правила свежие. Иначе строка для шапки отчёта: вышли новые или проверить не удалось."""
-    try:
-        with urllib.request.urlopen(VERSION_URL, timeout=timeout) as reply:
-            remote = reply.read(64).decode("utf-8", "replace").strip()
-    except (OSError, ValueError):
-        remote = ""
+    """Пусто — правила свежие. Иначе строка для шапки отчёта: вышли новые или проверить не удалось.
+    Сначала сверяется сборка (любая правка в GitHub, даже в тот же день), не вышло — дата правил."""
+    build = installed_build()
+    latest = _fetch(BUILD_URL, timeout, "application/vnd.github.sha") if build else ""
+    if build and re.fullmatch(r"[0-9a-f]{40}", latest):
+        return "" if latest.startswith(build) else f"Вышли новые правила: {UPDATE_HINT}."
+    remote = _fetch(VERSION_URL, timeout)
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", remote):
         return "Не удалось проверить, свежие ли правила (нет связи с GitHub) — проверка идёт по установленным."
     if remote > rules_date():

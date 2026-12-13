@@ -177,3 +177,17 @@ def test_fix_repeat_from_the_command_line(tmp_path, capsys):
     assert main(["fix", str(src), "--repeat", f"4:2:{i + 1}"]) == 0
     assert "поставлен вопрос 2" in capsys.readouterr().out
     assert main(["fix", str(src)]) == 2
+
+
+def test_installed_build_is_compared_with_the_latest_commit(monkeypatch):
+    """Плагин установлен в папку с именем сборки: новая сборка в GitHub — «вышли новые правила», даже в тот же день."""
+    class Reply:
+        def __init__(self, text): self.text = text
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, n=-1): return self.text.encode()
+    monkeypatch.setattr(cli, "installed_build", lambda: "c1d336fa9506")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply("d976a7c0000000000000000000000000000000ff"))
+    assert version_note().startswith("Вышли новые правила")
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply("c1d336fa95060ecad3509cf6e98850344e2d37e0"))
+    assert version_note() == ""
