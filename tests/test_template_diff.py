@@ -96,3 +96,12 @@ def test_missing_required_slide_names_the_freshest_package_that_has_it(tmp_path)
         found = [f for f in run_all(pkg, load_rules("classic"), packs) if f.check == "required"]
     at = find(classic(), "АРАЛЫҚ ҰПАЙЛАР") + 1
     assert len(found) == 1 and f"взять из TT_905, слайд {at}" in found[0].text
+
+
+def test_new_video_slide_is_not_reported(tmp_path):
+    """Ролик города или партнёра бывает не в каждом пакете: новый слайд из одного видео — не изменение шаблона."""
+    (tmp_path / "packs").mkdir()
+    make_pptx(tmp_path / "packs", classic(), OLD)
+    slides = classic()
+    slides.insert(find(slides, "ТАПСЫРЫС БЕРУДІ") + 1, Slide(videos=["teztap almaty"], video_data=b"city video"))
+    assert diff(tmp_path, slides) == []

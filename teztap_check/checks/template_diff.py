@@ -120,7 +120,7 @@ def run(pkg, rules, previous: "Path | None" = None) -> list:
             what = ", ".join([f"+{w}" for w in sorted(plus)[:4]] + [f"−{w}" for w in sorted(minus)[:4]])
             out.append(Finding(CHECK, sev, f"против TT_{old_number}: слайд {n} «{show}» переписан: "
                                f"{what or 'другие цифры'}", (n,), f"переписан:{key[:40]}"))
-        else:
+        elif not key.startswith("медиа"):              # новый слайд из одного видео — ролик города или партнёра, не шаблон
             out.append(Finding(CHECK, sev, f"против TT_{old_number}: новый слайд {n} «{show}»", (n,),
                                f"новый:{key[:40]}"))
     needed = [r.marker for r in rules.required + rules.ending]
