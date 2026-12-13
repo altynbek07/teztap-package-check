@@ -302,3 +302,14 @@ def test_classic_intro_promising_another_count_is_reported(tmp_path):
     slides[where(slides, 2, 1) - 2].texts[2] = "8"
     f = one(check(tmp_path, slides), "skeleton")
     assert "заставка раунда обещает 8" in f.text and "вопросов 7" in f.text
+
+
+def test_promo_is_not_required_before_teztap_online_launch(tmp_path):
+    """Промо TEZTAP Online появилось 19.11.2026: в пакетах на более раннюю дату его и не должно быть."""
+    slides = [s for s in classic() if "teztap-online-promo-16x9" not in s.video_names()]
+    early = make_pptx(tmp_path, slides, "TT_234_классика_ХХ_081026.pptx")
+    with load(early) as pkg:
+        assert [f.check for f in run_all(pkg, load_rules("classic")) if f.check == "promo"] == []
+    late = make_pptx(tmp_path, slides, "TT_259_классика_ХХ_101226.pptx")
+    with load(late) as pkg:
+        assert [f.check for f in run_all(pkg, load_rules("classic")) if f.check == "promo"] == ["promo"]

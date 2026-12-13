@@ -57,6 +57,7 @@
     "clicks": 3
   },
   "promo_count": 2,
+  "promo_since": "2026-11-19",
   "severity": {
     "labels": "important",
     "highlights": "critical",

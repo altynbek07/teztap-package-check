@@ -33,6 +33,7 @@ class Rules:
     foreign_ending: list = field(default_factory=list)   # маркеры концовки чужого типа
     full_slide: dict = field(default_factory=dict)   # признаки «живого» слайда концовки
     promo_count: int = 0
+    promo_since: str = ""                            # с какой даты игры промо-ролик обязателен (ГГГГ-ММ-ДД)
     round_titles: str = "all"                        # "all" | "bare" | "none"
     severity: dict = field(default_factory=dict)     # важность по имени проверки
     rounds_from_slide: bool = False                  # число вопросов раунда — с его заставки, схема — запасная
@@ -64,6 +65,7 @@ def load_rules(kind: "str | None") -> Rules:
         foreign_ending=own.get("foreign_ending", []),
         full_slide={**common["full_slide"], **own.get("full_slide", {})},
         promo_count=own.get("promo_count", common["promo_count"]),
+        promo_since=own.get("promo_since", common.get("promo_since", "")),
         round_titles=own.get("round_titles", "all"),
         severity={**common["severity"], **own.get("severity", {})},
         rounds_from_slide=own.get("rounds_from_slide", False),
