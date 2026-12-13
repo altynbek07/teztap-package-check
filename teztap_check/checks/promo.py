@@ -15,6 +15,6 @@ def run(pkg, rules) -> list:
               if any("promo" in name.lower() for name in slide_stats(pkg.deck, part).shape_names)]
     if len(slides) >= rules.promo_count:
         return []
-    text = "Нет промо-ролика перед перерывами" if not slides else \
-        f"Промо-ролик только на слайде {spans(slides)} — нужен перед каждым перерывом ({rules.promo_count})"
+    text = "Нет промо-ролика перед экраном перерыва" if not slides else \
+        f"Промо-ролик только на слайде {spans(slides)} — нужен перед каждым экраном перерыва ({rules.promo_count})"
     return [Finding(CHECK, rules.sev(CHECK), text, tuple(slides), "мало")]
