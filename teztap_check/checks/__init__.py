@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 from ..finding import IMPORTANT, Finding
 from . import (answer_key, ending, highlights, labels, media, promo, repeat, repeat_promise, required, round_titles,
                scripts, skeleton, template_diff, timers, title)
@@ -24,4 +26,10 @@ def run_all(pkg, rules, previous_folder=None) -> list:
             out.append(Finding(name, IMPORTANT, f"Проверка «{name}» не выполнилась (ошибка плагина: "
                                f"{type(error).__name__}: {error}) — остальное проверено; сообщите автору плагина",
                                (), "сбой"))
+    if previous_folder:                                # нет обязательного слайда — подсказать, откуда его взять
+        for i, f in enumerate(out):
+            if f.check == "required" and f.text.startswith("Нет слайда"):
+                source = template_diff.donor(pkg, previous_folder, f.detail)
+                if source:
+                    out[i] = dataclasses.replace(f, text=f"{f.text} — взять из {source}")
     return out

@@ -35,9 +35,44 @@ def previous_package(pkg, folder: "Path | None") -> "Path | None":
     return max(older)[2] if older else None
 
 
+PARTNERS = "серіктестеріміз"
+SERVICE = ("тапсырыс беруді", "ойын барысы", "сұрақты тыңдаңыз", "мұқият болыңыз")
+LOOK_BACK = 15                                         # сколько пакетов смотреть в поисках слайда-донора
+
+
+def donor(pkg, folder: "Path | None", marker: str) -> str:
+    """«TT_259, слайд 98» — самый свежий другой пакет того же типа, где есть слайд с marker; нет — пусто."""
+    if not folder or not Path(folder).is_dir():
+        return ""
+    packs = []
+    for p in Path(folder).rglob("*.pptx"):
+        if p.name.startswith(("~$", ".")) or p.resolve() == Path(pkg.path).resolve():
+            continue
+        kind, number = detect_kind(p.name)
+        if kind is None:
+            kind, number = detect_kind(p.parent.name + "_")
+        if kind == pkg.kind and number is not None and number != pkg.number:
+            packs.append((number, p.stat().st_mtime, p))
+    for number, _, path in sorted(packs, reverse=True)[:LOOK_BACK]:
+        try:
+            with load(path) as other:
+                hit = next((n for n, text in enumerate(slide_texts(other), 1) if marker in text), None)
+        except Exception:                                # noqa: BLE001 — битый чужой пакет не мешает проверке
+            continue
+        if hit:
+            return f"TT_{number}, слайд {hit}"
+    return ""
+
+
 def service_slides(pkg) -> list:
     """(номер слайда, ключ, как показать) для слайдов вне вопросов, повтора и ответов."""
     out, skip = [], {n for r in pkg.rounds for n in r.slides}
+    texts = slide_texts(pkg)                           # слайды партнёров после «Серіктестеріміз» свои у каждой игры
+    start = next((n for n, text in enumerate(texts, 1) if PARTNERS in text), None)
+    if start and pkg.rounds:                           # блок партнёров — до следующего служебного слайда
+        end = next((n for n in range(start + 1, pkg.rounds[0].intro) if any(m in texts[n - 1] for m in SERVICE)),
+                   pkg.rounds[0].intro)
+        skip |= set(range(start + 1, end))
     for n, part in enumerate(pkg.order, 1):
         if n in skip:
             continue

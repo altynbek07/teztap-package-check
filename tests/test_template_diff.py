@@ -71,3 +71,28 @@ def test_run_all_takes_previous_folder(tmp_path):
     with load(make_pptx(tmp_path, slides, NEW)) as pkg:
         found = run_all(pkg, load_rules("classic"), tmp_path / "packs")
     assert sorted(f.check for f in found) == ["required", "template_diff"]
+
+
+def test_partner_slides_change_every_game_and_are_not_reported(tmp_path):
+    (tmp_path / "packs").mkdir()
+    old = classic()
+    i = find(old, "Серіктестеріміз")
+    old[i + 1:i + 1] = [Slide(["Бэсамэ мучо"]), Slide(["Нүкте"])]
+    make_pptx(tmp_path / "packs", old, OLD)
+    slides = classic()
+    slides.insert(find(slides, "Серіктестеріміз") + 1, Slide(["Mill on Air"]))
+    assert diff(tmp_path, slides) == []
+
+
+def test_missing_required_slide_names_the_freshest_package_that_has_it(tmp_path):
+    """Прошлый пакет тоже без «Аралық ұпайлар» — донор ищется среди остальных пакетов типа, от свежих к старым."""
+    packs = tmp_path / "packs"
+    packs.mkdir()
+    without = classic()
+    del without[find(without, "АРАЛЫҚ ҰПАЙЛАР")]
+    make_pptx(packs, without, OLD)
+    make_pptx(packs, classic(), "TT_905_классика_ХХ_150127.pptx")
+    with load(make_pptx(tmp_path, without, NEW)) as pkg:
+        found = [f for f in run_all(pkg, load_rules("classic"), packs) if f.check == "required"]
+    at = find(classic(), "АРАЛЫҚ ҰПАЙЛАР") + 1
+    assert len(found) == 1 and f"взять из TT_905, слайд {at}" in found[0].text
