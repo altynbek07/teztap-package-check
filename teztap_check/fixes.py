@@ -20,7 +20,7 @@ from .deck import Deck
 from .finding import FIXES
 from .package import detect_kind
 from .reading import A, LABEL, P, R, highlighted, question_id, rounds, spans
-from .timers import timer_changes
+from .timers import _Slide, timer_changes
 
 
 def fix_round_labels(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
@@ -59,19 +59,56 @@ def drop_answer_highlights(deck: Deck, skip: frozenset = frozenset()) -> list[st
             shown = lit(xml)
             root = etree.fromstring(xml.encode())
             for ctn in [c for c in root.iter(f"{P}cTn") if c.get("presetClass") == "emph"]:
-                node = ctn.getparent()                       # p:par эффекта
-                while node.tag == f"{P}par":
-                    holder = node.getparent()                # p:childTnLst
-                    holder.remove(node)
-                    if len(holder) or holder.getparent().get("nodeType") == "mainSeq":
-                        break
-                    node = holder.getparent().getparent()    # cTn → p:par группы
+                _drop_effect(ctn.getparent())                # p:par эффекта
             animated = {t.get("spid") for t in root.iter(f"{P}spTgt")}
             for bld in list(root.iter(f"{P}bldP")):
                 if bld.get("spid") not in animated:
                     bld.getparent().remove(bld)
             deck.write(part, _dump(root))
             gone.append(f"слайд {n} ({rnd.number}-й раунд): «{' / '.join(shown)}»")
+    return gone
+
+
+def _drop_effect(par) -> None:
+    """Убрать эффект анимации (p:par) и опустевшие группы кликов над ним; остальная анимация слайда остаётся."""
+    node = par
+    while node is not None and node.tag == f"{P}par":
+        holder = node.getparent()                    # p:childTnLst
+        holder.remove(node)
+        if len(holder) or holder.getparent().get("nodeType") == "mainSeq":
+            break
+        node = holder.getparent().getparent()        # cTn → p:par группы
+
+
+def drop_answer_timers(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
+    """Таймер на слайде ответа остался от слайда вопроса — убрать фигуру таймера и её анимацию.
+    Файл видео в архиве остаётся: им пользуются слайды вопросов."""
+    order, gone = deck.slide_order(), []
+    answers = sorted({n for rnd in rounds(deck) for n in rnd.answers + rnd.inline_answers} - set(skip))
+    for n in answers:
+        part = order[n - 1]
+        xml = deck.text(part)
+        if "<a:videoFile" not in xml:
+            continue
+        slide = _Slide(xml, lambda name: True)
+        if not slide.timers:
+            continue
+        root = etree.fromstring(xml.encode())
+        for sid in slide.timers:
+            for pic in [x for x in root.iter(f"{P}pic") if x.find(f"{P}nvPicPr/{P}cNvPr").get("id") == sid]:
+                pic.getparent().remove(pic)
+            for target in [x for x in root.iter(f"{P}spTgt") if x.get("spid") == sid]:
+                owner = next((x for x in target.iterancestors() if x.tag in (f"{P}video", f"{P}audio", f"{P}par")), None)
+                if owner is None or owner.getparent() is None:
+                    continue
+                if owner.tag == f"{P}par":
+                    _drop_effect(owner)
+                else:
+                    owner.getparent().remove(owner)
+            for bld in [x for x in root.iter() if x.tag.startswith(P + "bld") and x.get("spid") == sid]:
+                bld.getparent().remove(bld)
+            gone.append(f"слайд {n}: убран таймер «{slide.names.get(sid, 'таймер')}»")
+        deck.write(part, _dump(root))
     return gone
 
 
@@ -176,9 +213,10 @@ def fix_repeat(deck: Deck, r: int, q: int, slide: int) -> str:
     return f"повтор {r}-го раунда — слайд {slide}: поставлен вопрос {q} (текст со слайда {source})."
 
 
-APPLY = {"labels": fix_round_labels, "highlights": drop_answer_highlights, "timers": fix_timers}
+APPLY = {"labels": fix_round_labels, "highlights": drop_answer_highlights, "timers": fix_timers,
+         "answer_timers": drop_answer_timers}
 TITLES = {"labels": "надписи раундов", "highlights": "убрано выделение ответа", "timers": "таймеры",
-          "title": "титульник"}
+          "title": "титульник", "answer_timers": "таймер на слайде ответа"}
 
 
 def fixed_path(pptx: Path) -> Path:

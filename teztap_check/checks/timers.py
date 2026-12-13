@@ -30,7 +30,7 @@ def run(pkg, rules) -> list:
         if n in answers:                               # на слайде ответа таймера быть не должно: остался от вопроса
             how = "и запускается" if started else "он не запускается"
             out.append(Finding(CHECK, MINOR, f"слайд {n} (ответ): остался таймер «{name}», {how} — на слайде ответа "
-                               f"таймера быть не должно, убрать", (n,), f"{name}:лишний"))
+                               f"таймера быть не должно, убрать", (n,), f"{name}:лишний", fix="answer_timers"))
         elif not started:
             out.append(Finding(CHECK, CRITICAL, f"слайд {n}: таймер «{name}» не запускается ни кликом, ни сам — "
                                f"отсчёта не будет", (n,), f"{name}:не запускается"))

@@ -18,7 +18,7 @@ from typing import Callable
 from lxml import etree
 
 from .deck import Deck
-from .reading import media_has_sound, shape_media
+from .reading import media_has_sound, rounds, shape_media
 
 P = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
 A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -188,9 +188,10 @@ def shape_sound(deck: Deck, part: str, name: str) -> bool:
 def timer_changes(deck: Deck, write: bool = False, skip: frozenset = frozenset()) -> list[tuple[int, Change]]:
     """(слайд, что не так) по всем слайдам с таймером. write=True — исправить в deck; слайды из skip не трогать."""
     out = []
+    answers = {n for rnd in rounds(deck) for n in rnd.answers + rnd.inline_answers}   # там таймер лишний: не чинить, а убрать
     for n, part in enumerate(deck.slide_order(), 1):
         xml = deck.text(part)
-        if "<a:videoFile" not in xml or n in skip:
+        if "<a:videoFile" not in xml or n in skip or n in answers:
             continue
         new, changes = fix_slide(xml, lambda name, part=part: shape_sound(deck, part, name))
         if changes and write:

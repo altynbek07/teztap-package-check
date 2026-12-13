@@ -129,3 +129,20 @@ def test_repeat_fix_refuses_a_question_with_several_text_blocks(tmp_path):
     slides[i] = question(4, 3, 9)
     with pytest.raises(ValueError, match="вручную"):
         apply(make_pptx(tmp_path, slides), set(), [(4, 2, i + 1)])
+
+
+# ---------- лишний таймер на слайде ответа ----------
+
+def test_timer_left_on_an_answer_slide_is_removed(tmp_path):
+    slides = classic()
+    a = where(slides, 1, 3, 2)
+    slides[a].videos = ["30 sec"]
+    sid = slides[a].sid("30 sec")
+    slides[a].timing_xml = media_timing([(sid, "video")], [[("clickEffect", sid, 0, 33000)]])
+    src = make_pptx(tmp_path, slides)
+    assert checks_of(src) == ["timers"]
+    out, done = apply(src, {"answer_timers"})
+    assert checks_of(out) == [] and f"слайд {a + 1}" in done[0]
+    with load(out) as pkg:
+        xml = pkg.xml(a + 1)
+    assert "30 sec" not in xml and f'spid="{sid}"' not in xml and "Ответ1х3" in xml
