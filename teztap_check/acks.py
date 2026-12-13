@@ -45,4 +45,8 @@ def add_ack(pptx: Path, key: str, reason: str, today: str, text: str = "") -> No
 
 def split(findings: list, acks: dict) -> tuple:
     """(открытые, подтверждённые редактором)."""
-    return [f for f in findings if f.key not in acks], [f for f in findings if f.key in acks]
+    def confirmed(f) -> bool:                       # тот же ключ, но другой текст (заменили ответ) — новая ошибка
+        saved = acks.get(f.key)
+        return bool(saved) and saved.get("находка", f.text) in ("", f.text)
+
+    return [f for f in findings if not confirmed(f)], [f for f in findings if confirmed(f)]

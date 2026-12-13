@@ -1,0 +1,121 @@
+"""Случаи из независимого ревью (14.12.2026): починки не должны менять лишнее, проверки — молчать о пустом."""
+
+import pytest
+
+from teztap_check import acks
+from teztap_check.answers import SlideAnswer, agrees
+from teztap_check.checks import run_all
+from teztap_check.cli import main
+from teztap_check.fixes import apply
+from teztap_check.finding import Finding
+from teztap_check.package import load
+from teztap_check.rules import load_rules
+
+from factory import (LEAGUES, Slide, chance, classic, closing, effect_group, find, make_pptx, music, opening,
+                     timing, where)
+
+
+def found(path, kind="classic"):
+    with load(path) as pkg:
+        return run_all(pkg, load_rules(kind))
+
+
+def test_labels_of_a_whole_round_are_not_renumbered(tmp_path):
+    """Пропала заставка 2-го раунда — его слайды попали в 1-й. Надписи «2-КЕЗЕҢ» правильные, менять нельзя."""
+    slides = classic()
+    a = where(slides, 2, 1)
+    del slides[a - 3:a]
+    src = make_pptx(tmp_path, slides)
+    labels = [f for f in found(src) if f.check == "labels"]
+    assert labels and labels[0].fix is None and "заставк" in labels[0].text
+    assert apply(src, {"labels"}) == (None, [])
+
+
+def test_shazam_answer_slide_is_not_a_question(tmp_path):
+    slides = music()
+    a, b = where(slides, 6, 1) - 2, where(slides, 7, 1) - 3
+    body = [Slide(["VI КЕЗЕҢ SHAZAM", "сұрақ", "15"]), Slide(["VI КЕЗЕҢ SHAZAM", "Бір әншінің үш әні қойылады"])]
+    for song in range(1, 6):
+        reveal = chance(6, song, 3)
+        reveal.timing_xml = timing(effect_group(0, reveal.sid(reveal.texts[2]), "emph"))
+        body += [chance(6, song, n) for n in (1, 2, 3)] + [Slide(["ДҰРЫС ЖАУАБЫ"]), reveal]
+    slides[a:b] = body
+    src = make_pptx(tmp_path, slides, "TT_900_әнменәнші_ХХ_010127.pptx")
+    assert [f.check for f in found(src, "music") if f.check != "round_titles"] == []
+    assert apply(src, {"highlights"}) == (None, [])
+
+
+def test_title_ignores_numbers_on_other_slides(tmp_path):
+    slides = classic()
+    slides[2].texts += ["Шарт №17", "23.02.2020"]
+    assert [f.check for f in found(make_pptx(tmp_path, slides))] == []
+
+
+def test_title_fix_touches_only_the_title_slide(tmp_path):
+    slides = classic()
+    slides[1].texts = ["№211", "09.07.2026"]
+    slides[2].texts += ["Шарт №17", "23.02.2020"]
+    out, done = apply(make_pptx(tmp_path, slides), {"title"})
+    with load(out) as pkg:
+        assert "№17" in pkg.xml(3) and "23.02.2020" in pkg.xml(3) and "№900" in pkg.xml(2)
+    assert len(done) == 2
+
+
+def test_repeat_fix_refuses_when_question_numbers_have_a_gap(tmp_path):
+    slides = classic()
+    del slides[where(slides, 4, 2)]
+    i = where(slides, 4, 3, 1)
+    with pytest.raises(ValueError, match="вручную"):
+        apply(make_pptx(tmp_path, slides), set(), [(4, 2, i + 1)])
+
+
+def test_fix_skips_what_the_editor_confirmed(tmp_path, capsys):
+    slides = classic()
+    slides[where(slides, 2, 4)].texts[0] = "6-КЕЗЕҢ"
+    src = make_pptx(tmp_path, slides)
+    key = next(f.key for f in found(src) if f.check == "labels")
+    assert main(["ack", str(src), key, "--reason", "так задумано", "--kind", "classic"]) == 0
+    assert main(["fix", str(src), "--only", "labels"]) == 0
+    assert "Чинить нечего" in capsys.readouterr().out
+
+
+def test_package_without_rounds_is_not_clean(tmp_path):
+    src = make_pptx(tmp_path, opening() + closing(LEAGUES))
+    skeleton = [f for f in found(src) if f.check == "skeleton"]
+    assert skeleton and skeleton[0].severity == "critical" and "раунд" in skeleton[0].text.lower()
+
+
+def test_round_without_questions_is_reported(tmp_path):
+    slides = classic()
+    del slides[where(slides, 6, 1):where(slides, 6, 7, 1) + 1]
+    assert any(f.check == "skeleton" and "6-й раунд" in f.text and "нет вопросов" in f.text
+               for f in found(make_pptx(tmp_path, slides)))
+
+
+def test_repeat_block_without_slides_is_reported(tmp_path):
+    slides = classic()
+    del slides[where(slides, 1, 1, 1):where(slides, 1, 7, 1) + 1]
+    assert any(f.check == "repeat" and "повтор" in f.text.lower() and "нет" in f.text
+               for f in found(make_pptx(tmp_path, slides)))
+
+
+@pytest.mark.parametrize("written, slide, same", [
+    ("1991", {"1992"}, False), ("10", {"100"}, False), ("1991", {"1991", "жыл"}, True),
+    ("Абай Құнанбайұлы", {"абай"}, True), ("Сен ұйықтап жатқанда – Пока ты спишь", {"сен", "ұйықтап", "жатқанда", "эмодзи"}, True),
+    ("Мұхтар Әуезов", {"әуезов"}, True), ("Қыз Жібек (фильм)", {"қыз", "жібек"}, True)])
+def test_answer_agreement(written, slide, same):
+    assert agrees(written, SlideAnswer(words=slide)) is same
+
+
+def test_old_ack_does_not_hide_a_new_error():
+    old = Finding("answer_key", "critical", "в файле «Алматы», на слайде 4 — астана", (4,), "1-1:не сходится")
+    new = Finding("answer_key", "critical", "в файле «Орал», на слайде 4 — ақтау", (4,), "1-1:не сходится")
+    saved = {old.key: {"ключ": old.key, "находка": old.text}}
+    assert acks.split([old], saved) == ([], [old]) and acks.split([new], saved) == ([new], [])
+
+
+def test_pairs_does_not_crash_without_answers(tmp_path, capsys):
+    slides = music()
+    a = find(slides, "ДҰРЫС ЖАУАПТАР")
+    del slides[a:where(slides, 1, 10, 1) + 1]
+    assert main(["pairs", str(make_pptx(tmp_path, slides, "TT_900_әнменәнші_ХХ_010127.pptx"))]) == 0

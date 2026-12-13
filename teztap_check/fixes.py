@@ -14,40 +14,39 @@ from lxml import etree
 
 from .acks import base_stem
 from .checks.highlights import lit
-from .checks.title import FIRST, file_date
+from .checks.labels import wrong_labels
+from .checks.title import file_date, title_slide
 from .deck import Deck
 from .finding import FIXES
 from .package import detect_kind
-from .reading import A, LABEL, P, highlighted, label, question_count, rounds, shapes, spans, visible_text
+from .reading import A, LABEL, P, R, highlighted, question_id, rounds, spans
 from .timers import timer_changes
 
 
-def fix_round_labels(deck: Deck) -> list[str]:
-    """Надпись «N-КЕЗЕҢ» не своего раунда → номер раунда. Меняется только цифра в первом куске текста надписи."""
+def fix_round_labels(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
+    """Надпись «N-КЕЗЕҢ» не своего раунда → номер раунда. Меняется только цифра в первом куске текста надписи.
+    Целый блок с чужой надписью (пропала заставка раунда) не трогается: там надписи верные."""
     order, fixed = deck.slide_order(), []
-    for rnd in rounds(deck):
-        changed: dict[int, list[int]] = {}
-        for n in rnd.questions + rnd.repeats + rnd.answers:
+    for rnd, got, numbers, whole in wrong_labels(lambda n: deck.text(order[n - 1]), rounds(deck)):
+        numbers = [n for n in numbers if n not in skip]
+        if whole or got is None or not numbers:
+            continue
+
+        def fix(sp: re.Match) -> str:
+            body = sp.group(0)
+            text = "".join(re.findall(r"<a:t>([^<]*)</a:t>", body)).replace(" ", "")
+            if not LABEL.fullmatch(text):
+                return body
+            return re.sub(rf"(<a:t>\s*){got}", rf"\g<1>{rnd.number}", body, count=1)
+
+        for n in numbers:
             part = order[n - 1]
-            got = label(shapes(deck.text(part)))
-            if got in (None, rnd.number):
-                continue
-
-            def fix(sp: re.Match) -> str:
-                body = sp.group(0)
-                text = "".join(re.findall(r"<a:t>([^<]*)</a:t>", body)).replace(" ", "")
-                if not LABEL.fullmatch(text):
-                    return body
-                return re.sub(rf"(<a:t>\s*){got}", rf"\g<1>{rnd.number}", body, count=1)
-
             deck.write(part, re.sub(r"<p:sp\b.*?</p:sp>", fix, deck.text(part), flags=re.S))
-            changed.setdefault(got, []).append(n)
-        fixed += [f"{rnd.number}-й раунд, слайды {spans(ns)}: «{got}-КЕЗЕҢ» → «{rnd.number}-КЕЗЕҢ»"
-                  for got, ns in changed.items()]
+        fixed.append(f"{rnd.number}-й раунд, слайды {spans(numbers)}: «{got}-КЕЗЕҢ» → «{rnd.number}-КЕЗЕҢ»")
     return fixed
 
 
-def drop_answer_highlights(deck: Deck) -> list[str]:
+def drop_answer_highlights(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
     """Выделение анимацией (presetClass="emph") на слайде вопроса или повтора выдаёт ответ до показа — убрать.
     Удаляется сам эффект, опустевшие группы кликов — за ним; остальная анимация слайда (звук, появления) остаётся."""
     order, gone = deck.slide_order(), []
@@ -55,7 +54,7 @@ def drop_answer_highlights(deck: Deck) -> list[str]:
         for n in rnd.questions + rnd.repeats:
             part = order[n - 1]
             xml = deck.text(part)
-            if not highlighted(xml):
+            if n in skip or not highlighted(xml):
                 continue
             shown = lit(xml)
             root = etree.fromstring(xml.encode())
@@ -76,8 +75,8 @@ def drop_answer_highlights(deck: Deck) -> list[str]:
     return gone
 
 
-def fix_timers(deck: Deck) -> list[str]:
-    return [f"слайд {n}: {change.done}" for n, change in timer_changes(deck, write=True)]
+def fix_timers(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
+    return [f"слайд {n}: {change.done}" for n, change in timer_changes(deck, write=True, skip=skip)]
 
 
 def _dump(root) -> str:
@@ -96,27 +95,25 @@ def replace_span(texts: list, start: int, end: int, new: str) -> None:
             placed = True
 
 
-def fix_title(deck: Deck, pptx: Path) -> list[str]:
-    """Номер «№211» и дата на титульнике → номер и дата из имени файла (TT_259_…_101226)."""
+def fix_title(deck: Deck, pptx: Path, skip: frozenset = frozenset()) -> list[str]:
+    """Номер «№211» и дата на титульнике → номер и дата из имени файла (TT_259_…_101226). Только титульный слайд."""
     number, date = detect_kind(Path(pptx).name)[1], file_date(Path(pptx).name)
-    fixed = []
-    if number is None:
+    n, fixed = title_slide(deck), []
+    if number is None or n is None or n in skip:
         return fixed
-    for n, part in enumerate(deck.slide_order()[:FIRST], 1):
-        if not re.search(r"№\s*\d+", visible_text(deck, part)):
-            continue
-        root, before = etree.fromstring(deck.text(part).encode()), len(fixed)
-        for par in root.iter(f"{A}p"):
-            for pattern, want in ((r"№\s*(\d+)", str(number)), (r"()(\d{2}\.\d{2}\.\d{4})", date)):
-                texts = list(par.iter(f"{A}t"))
-                m = re.search(pattern, "".join(x.text or "" for x in texts))
-                got = m.group(m.lastindex) if m else None
-                if got and want and got != want:
-                    replace_span(texts, m.start(m.lastindex), m.end(m.lastindex), want)
-                    mark = "№" if m.lastindex == 1 else ""
-                    fixed.append(f"слайд {n}: {mark}{got} → {mark}{want}")
-        if len(fixed) > before:
-            deck.write(part, _dump(root))
+    part = deck.slide_order()[n - 1]
+    root = etree.fromstring(deck.text(part).encode())
+    for par in root.iter(f"{A}p"):
+        for pattern, want in ((r"№\s*(\d+)", str(number)), (r"()(\d{2}\.\d{2}\.\d{4})", date)):
+            texts = list(par.iter(f"{A}t"))
+            m = re.search(pattern, "".join(x.text or "" for x in texts))
+            got = m.group(m.lastindex) if m else None
+            if got and want and got != want:
+                replace_span(texts, m.start(m.lastindex), m.end(m.lastindex), want)
+                mark = "№" if m.lastindex == 1 else ""
+                fixed.append(f"слайд {n}: {mark}{got} → {mark}{want}")
+    if fixed:
+        deck.write(part, _dump(root))
     return fixed
 
 
@@ -136,6 +133,14 @@ def _blocks(root) -> "tuple[list, dict]":
     return content, circles
 
 
+def _pictures(deck: Deck, part: str, root) -> set:
+    """Файлы картинок слайда (не видео и не звук)."""
+    targets = deck.rel_targets(part)
+    return {targets.get(blip.get(f"{R}embed"), blip.get(f"{R}embed")) for pic in root.iter(f"{P}pic")
+            if not pic.findall(f".//{A}videoFile") and not pic.findall(f".//{A}audioFile")
+            for blip in pic.iter(f"{A}blip")}
+
+
 def fix_repeat(deck: Deck, r: int, q: int, slide: int) -> str:
     """Поставить вопрос q раунда r на слайд повтора slide: текст вопроса и ряд номеров — со слайда вопроса.
     Переносится только текст; сам вопрос не меняется. Неоднозначный случай — ValueError «вручную»."""
@@ -145,35 +150,30 @@ def fix_repeat(deck: Deck, r: int, q: int, slide: int) -> str:
     if slide not in rnd.repeats:
         raise ValueError(f"слайд {slide} не из повтора {r}-го раунда (повтор — слайды {spans(rnd.repeats)})")
     order = deck.slide_order()
-    if question_count(lambda n: deck.text(order[n - 1]), rnd.questions) != len(rnd.questions) \
-            or not 1 <= q <= len(rnd.questions):
-        raise ValueError(f"вопрос {q} в {r}-м раунде не находится на одном своём слайде — поправить вручную")
+    ids = [question_id(deck.text(order[n - 1])) for n in rnd.questions]
+    numbered = len(set(ids)) > 1                       # номера на слайдах разные — значит, им можно верить
+    if not 1 <= q <= len(rnd.questions) or (numbered and ids != [(i,) for i in range(1, len(ids) + 1)]):
+        raise ValueError(f"вопросы {r}-го раунда идут не подряд с первого (пропущен или стоит дважды) — "
+                         f"какой слайд считать вопросом {q}, неясно; перенести вручную")
     source = rnd.questions[q - 1]
     src, dst = (etree.fromstring(deck.text(order[n - 1]).encode()) for n in (source, slide))
     (src_text, src_circles), (dst_text, dst_circles) = _blocks(src), _blocks(dst)
     if len(src_text) != 1 or len(dst_text) != 1:
         raise ValueError(f"на слайде {source if len(src_text) != 1 else slide} текст вопроса не одним блоком "
                          f"(варианты, пары, подписи) — перенести вручную")
-
-    def body(sp):
-        return [child for child in sp if child.tag != f"{P}nvSpPr"]
-
-    old = dst_text[0].find(f"{P}txBody")
-    dst_text[0].replace(old, copy.deepcopy(src_text[0].find(f"{P}txBody")))
-    for digit, sp in dst_circles.items():
-        if digit in src_circles:                       # жирность и цвет кружка — как на слайде вопроса
-            for child in body(sp):
-                sp.remove(child)
-            sp.extend(copy.deepcopy(child) for child in body(src_circles[digit]))
+    body = src_text[0].find(f"{P}txBody")
+    if any(name.startswith(R) for el in body.iter() for name in el.attrib):
+        raise ValueError(f"в тексте вопроса на слайде {source} есть ссылка — перенести вручную")
+    if _pictures(deck, order[source - 1], src) != _pictures(deck, order[slide - 1], dst):
+        raise ValueError(f"на слайде вопроса {source} и на слайде повтора {slide} разные картинки — "
+                         f"текст без картинки переносить нельзя; скопировать слайд вручную")
+    dst_text[0].replace(dst_text[0].find(f"{P}txBody"), copy.deepcopy(body))
+    for digit, sp in dst_circles.items():              # жирность цифр в ряду номеров — как на слайде вопроса
+        mine, theirs = sp.find(f"{P}txBody"), src_circles.get(digit)
+        if mine is not None and theirs is not None and theirs.find(f"{P}txBody") is not None:
+            sp.replace(mine, copy.deepcopy(theirs.find(f"{P}txBody")))
     deck.write(order[slide - 1], _dump(dst))
-
-    def pictures(root):
-        return sum(1 for pic in root.iter(f"{P}pic") if not pic.findall(f".//{A}videoFile")
-                   and not pic.findall(f".//{A}audioFile"))
-
-    note = " На слайде вопроса есть картинка — перенесён только текст, картинку добавить вручную." \
-        if pictures(src) > pictures(dst) else ""
-    return f"повтор {r}-го раунда — слайд {slide}: поставлен вопрос {q} (текст со слайда {source}).{note}"
+    return f"повтор {r}-го раунда — слайд {slide}: поставлен вопрос {q} (текст со слайда {source})."
 
 
 APPLY = {"labels": fix_round_labels, "highlights": drop_answer_highlights, "timers": fix_timers}
@@ -192,16 +192,20 @@ def fixed_path(pptx: Path) -> Path:
         n += 1
 
 
-def apply(pptx: Path, only: set, repeats: "list[tuple[int, int, int]]" = ()) -> "tuple[Path | None, list[str]]":
+def apply(pptx: Path, only: set, repeats: "list[tuple[int, int, int]]" = (),
+          skip: "dict[str, frozenset] | None" = None) -> "tuple[Path | None, list[str]]":
     """Сделать починки из only и переносы вопросов в повтор (раунд, вопрос, слайд повтора) в одной копии.
+    skip — {починка: слайды, которые редактор подтвердил «так задумано»}: их не трогать.
     Возвращает путь копии и что сделано; чинить нечего — (None, [])."""
     unknown = set(only) - set(FIXES)
     if unknown:
         raise ValueError(f"нет такой починки: {', '.join(sorted(unknown))}; есть: {', '.join(FIXES)}")
-    fixers = {**APPLY, "title": lambda deck: fix_title(deck, pptx)}
+    fixers = {**APPLY, "title": lambda deck, skip: fix_title(deck, pptx, skip)}
+    skip = skip or {}
     with Deck(pptx) as deck:
         done = [fix_repeat(deck, *item) for item in repeats]
-        done += [f"{TITLES[name]} — {line}" for name in FIXES if name in only for line in fixers[name](deck)]
+        done += [f"{TITLES[name]} — {line}" for name in FIXES if name in only
+                 for line in fixers[name](deck, frozenset(skip.get(name, ())))]
         if not done:
             return None, []
         target = deck.save(fixed_path(pptx))

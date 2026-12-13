@@ -8,22 +8,32 @@ from ..reading import label, shapes, spans
 CHECK = "labels"
 
 
-def wrong_labels(pkg) -> list:
-    """(раунд, надпись, слайды) — слайды раунда с надписью не своего раунда."""
+def whole_block(numbers: list, rnd) -> bool:
+    """Чужая надпись больше чем на трети слайдов раунда — это не опечатка, а пропавшая заставка раунда:
+    слайды соседнего раунда попали в этот. Такие надписи правильные, чинить их нельзя."""
+    return len(numbers) * 3 > len(rnd.slides)
+
+
+def wrong_labels(xml_of, rounds: list) -> list:
+    """(раунд, надпись, слайды, целый блок?) — слайды раунда с надписью не своего раунда. xml_of(слайд) → XML."""
     out = []
-    for rnd in pkg.rounds:
+    for rnd in rounds:
         wrong: dict = {}
         for n in rnd.slides:
-            got = label(shapes(pkg.xml(n)))
+            got = label(shapes(xml_of(n)))
             if got != rnd.number:
                 wrong.setdefault(got, []).append(n)
-        out += [(rnd.number, got, sorted(numbers)) for got, numbers in wrong.items()]
+        out += [(rnd, got, sorted(numbers), whole_block(numbers, rnd)) for got, numbers in wrong.items()]
     return out
 
 
 def run(pkg, rules) -> list:
     sev = rules.sev(CHECK)
-    out = [Finding(CHECK, sev, f"{r}-й раунд: на слайдах {spans(numbers)} надпись «{got}-КЕЗЕҢ»",
-                   tuple(numbers), f"{r}:{got}-кезең", fix="labels") for r, got, numbers in wrong_labels(pkg)]
+    out = []
+    for rnd, got, numbers, whole in wrong_labels(pkg.xml, pkg.rounds):
+        text = f"{rnd.number}-й раунд: на слайдах {spans(numbers)} надпись «{got}-КЕЗЕҢ»"
+        if whole:
+            text += f" — похоже, пропала заставка {got}-го раунда («… КЕЗЕҢ …»): надписи верные, нужна заставка"
+        out.append(Finding(CHECK, sev, text, tuple(numbers), f"{rnd.number}:{got}-кезең", fix=None if whole else "labels"))
     out += [Finding(CHECK, sev, text, (n,), "заставка") for n, text in pkg.notes]
     return out

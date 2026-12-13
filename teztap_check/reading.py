@@ -26,6 +26,7 @@ ROUND_INTRO = re.compile(r"^(VII|VI|IV|V|III|II|I)\s*КЕЗЕҢ")
 LABEL = re.compile(r"(\d)-КЕЗЕҢ")
 REPEAT_MARK = "СҰРАҚТАРДЫҚАЙТАЛАУ"
 ANSWERS_MARK = "ДҰРЫСЖАУАПТАР"
+ONE_ANSWER_MARK = "ДҰРЫСЖАУАБЫ"        # ответ на один вопрос сразу после него
 
 # Видео-названия раундов франшизы: CRC-32 файла → (номер раунда, название)
 ROUND_TITLES = {
@@ -56,10 +57,11 @@ class Round:
     answers: list[int] = field(default_factory=list)
     intro: int = 0                                        # слайд первой заставки раунда
     repeat_mark: int = 0                                  # слайд «СҰРАҚТАРДЫ ҚАЙТАЛАУ», 0 — нет
+    inline_answers: list[int] = field(default_factory=list)   # ответ сразу после вопроса («ДҰРЫС ЖАУАБЫ», Shazam)
 
     @property
     def slides(self) -> list[int]:
-        return self.questions + self.repeats + self.answers
+        return sorted(self.questions + self.repeats + self.answers + self.inline_answers)
 
 
 @dataclass(frozen=True)
@@ -182,7 +184,7 @@ def rounds(deck: Deck, notes: list[tuple[int, str]] | None = None) -> list[Round
     """Раунды по заставкам. Заставки подряд — один раунд: «VIІ КЕЗЕҢ ПЛЮС», а следом правила «VI КЕЗЕҢ ПЛЮС» —
     опечатка, она уходит в notes как (слайд, текст)."""
     found: list[Round] = []
-    part, after_intro = "questions", False
+    part, after_intro, inline = "questions", False, False
     for n, p in enumerate(deck.slide_order(), 1):
         flat = slide_text(deck, p).replace(" ", "").replace("\n", "")
         intro = _intro(deck, p)
@@ -204,8 +206,11 @@ def rounds(deck: Deck, notes: list[tuple[int, str]] | None = None) -> list[Round
             found[-1].repeat_mark = n
         elif ANSWERS_MARK in flat:
             part = "answers"
+        elif ONE_ANSWER_MARK in flat:
+            inline = True
         elif label(shapes(deck.text(p))) is not None:
-            getattr(found[-1], part).append(n)
+            getattr(found[-1], "inline_answers" if inline else part).append(n)
+            inline = False
     return found
 
 

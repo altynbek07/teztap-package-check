@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from ..finding import Finding
+from ..finding import CRITICAL, Finding
 from ..reading import norm, question_count, round_intros, visible_text
 
 CHECK = "skeleton"
@@ -28,17 +28,28 @@ def declared(pkg, rnd) -> "tuple[int | None, int]":
 
 
 def run(pkg, rules) -> list:
-    if not rules.rounds or not pkg.readable:
+    if not rules.rounds:
+        return []
+    if not pkg.rounds:
+        return [Finding(CHECK, CRITICAL, "В презентации не нашёл ни одного раунда: нет заставок «I КЕЗЕҢ …», "
+                        "«II КЕЗЕҢ …» — вопросы и ответы не проверены", (), "нет раундов")]
+    if not pkg.readable:                               # раунды есть, вопросы не читаются («мем») — считать нечего
         return []
     sev, want, out = rules.rounds_severity, rules.rounds, []
     usual = f" (у типа «{rules.kind_name}» обычно {' / '.join(str(n) for n in want)})"
     if len(pkg.rounds) != len(want):
         out.append(Finding(CHECK, sev, f"Раундов {len(pkg.rounds)}, должно быть {len(want)}{usual}", (), "раунды"))
     names = {number: norm(name) for _, number, name in round_intros(pkg.deck)}
+    empty = sum(1 for rnd in pkg.rounds if not rnd.questions)
     for rnd, need in zip(pkg.rounds, want):
         variant = next((v for v in rules.round_variants if v["marker"] in names.get(rnd.number, "")), {})
         got = question_count(pkg.xml, rnd.questions)
-        if not got:                                # вопросы раунда не читаются («мем») — считать нечего
+        if not got and empty * 2 > len(pkg.rounds):   # вопросы не читаются в большинстве раундов («мем») — не ошибка
+            continue
+        if not got:                                # в других раундах вопросы есть, а в этом ни одного
+            out.append(Finding(CHECK, CRITICAL, f"{rnd.number}-й раунд: после заставки (слайд {rnd.intro}) нет "
+                               f"вопросов — пропали слайды или на них нет надписи «{rnd.number}-КЕЗЕҢ»",
+                               (rnd.intro,), f"{rnd.number}:пусто"))
             continue
         said, where = declared(pkg, rnd)
         if said and (rules.rounds_from_slide or got == need) and got != said:

@@ -88,7 +88,13 @@ def fix(args) -> int:
         repeats.append(tuple(int(x) for x in item.split(":")))
     if not only and not repeats:
         raise ValueError("не сказано, что чинить: --only " + ",".join(FIXES) + " и/или --repeat раунд:вопрос:слайд")
-    target, done = fixes.apply(pptx, only, repeats)
+    skip: dict = {}
+    pkg, _ = _open(args)
+    with pkg:                                           # подтверждённое «так задумано» починка не трогает
+        for f in acks.split(_findings(pkg), acks.load_acks(pptx))[1]:
+            if f.fix in only:
+                skip.setdefault(f.fix, set()).update(f.slides)
+    target, done = fixes.apply(pptx, only, repeats, skip)
     if not target:
         print("Чинить нечего: таких ошибок в пакете нет. Копия не создавалась.")
         return 0
@@ -101,7 +107,7 @@ def fix(args) -> int:
 def ack(args) -> int:
     pkg, _ = _open(args)
     with pkg:
-        finding = next((f for f in _findings(pkg) if f.key == args.key), None)
+        finding = next((f for f in _findings(pkg, args.previous) if f.key == args.key), None)
         if not finding:
             raise ValueError(f"находки с ключом «{args.key}» в этом пакете нет — ключ стоит в отчёте в квадратных скобках")
         acks.add_ack(pkg.path, finding.key, args.reason, datetime.date.today().isoformat(), finding.text)
@@ -125,6 +131,8 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(run=pairs)
     f = sub.add_parser("fix", help="починить в копии файла")
     f.add_argument("target")
+    f.add_argument("--docx")
+    f.add_argument("--kind", choices=sorted(KIND_NAMES))
     f.add_argument("--only", help="что чинить, через запятую: " + ", ".join(FIXES))
     f.add_argument("--repeat", action="append", metavar="РАУНД:ВОПРОС:СЛАЙД",
                    help="поставить вопрос раунда на слайд повтора (текст — со слайда вопроса); можно несколько раз")
@@ -132,6 +140,9 @@ def parser() -> argparse.ArgumentParser:
     a = sub.add_parser("ack", help="отметить находку «так задумано»")
     a.add_argument("target")
     a.add_argument("key", help="ключ находки из отчёта (в квадратных скобках)")
+    a.add_argument("--docx", help="тот же файл ответов, что при проверке")
+    a.add_argument("--kind", choices=sorted(KIND_NAMES), help="тот же тип игры, что при проверке")
+    a.add_argument("--previous", help="та же папка прошлых пакетов, что при проверке")
     a.add_argument("--reason", required=True, help="почему так задумано — словами редактора")
     a.set_defaults(run=ack)
     return p

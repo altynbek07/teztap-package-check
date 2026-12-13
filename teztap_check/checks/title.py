@@ -18,15 +18,21 @@ def file_date(name: str) -> "str | None":
     return f"{m.group(1)}.{m.group(2)}.20{m.group(3)}" if m else None
 
 
+def title_slide(deck) -> "int | None":
+    """Титульник — первый из начальных слайдов, где стоит «№…». Номера дальше (договор, лицензия) — не титульник."""
+    for n, part in enumerate(deck.slide_order()[:FIRST], 1):
+        if re.search(r"№\s*\d+", visible_text(deck, part)):
+            return n
+    return None
+
+
 def run(pkg, rules) -> list:
     if pkg.number is None:
         return []
     found, want_date = {}, file_date(pkg.path.name)
-    for n, part in enumerate(pkg.order[:FIRST], 1):
-        text = visible_text(pkg.deck, part)
+    for n in filter(None, [title_slide(pkg.deck)]):
+        text = visible_text(pkg.deck, pkg.order[n - 1])
         number = re.search(r"№\s*(\d+)", text)
-        if not number:
-            continue
         if int(number.group(1)) != pkg.number:
             found.setdefault("номер", Finding(CHECK, rules.sev(CHECK), f"Слайд {n}: на титульнике №{number.group(1)}, "
                                               f"а в имени файла — TT_{pkg.number}", (n,), "номер", fix="title"))

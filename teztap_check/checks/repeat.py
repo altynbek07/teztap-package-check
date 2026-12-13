@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..answers import answer_order_problems, bag, repeat_problems, snippet
+from ..answers import Problem, answer_order_problems, bag, repeat_problems, snippet
 from ..finding import Finding
 
 CHECK = "repeat"
@@ -14,6 +14,9 @@ def run(pkg, rules) -> list:
     problems = []
     for rnd in pkg.rounds:
         q_bags = [bag(pkg.xml(n)) for n in rnd.questions]
+        if rnd.repeat_mark and not rnd.repeats:
+            problems.append(Problem(f"{rnd.number}-й раунд: после слайда «СҰРАҚТАРДЫ ҚАЙТАЛАУ» (слайд {rnd.repeat_mark}) "
+                                    f"нет слайдов повтора", (rnd.repeat_mark,), f"{rnd.number}:повтор пуст"))
         if rnd.repeats:
             r_xml = {n: pkg.xml(n) for n in rnd.repeats}
             problems += repeat_problems(rnd, q_bags, [bag(x) for x in r_xml.values()],

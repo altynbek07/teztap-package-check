@@ -250,6 +250,8 @@ def _close(a: str, b: str) -> bool:
     «алиева» ~ «әлиева», «Айқын» ~ «aikyn»."""
     if a == b:
         return True
+    if a.isdigit() or b.isdigit():                 # числа — только точно: 1991 ≠ 1992, 10 ≠ 100
+        return False
     if min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)):
         return True
     if min(len(a), len(b)) >= 5 and SequenceMatcher(None, a, b).ratio() >= 0.8:
@@ -279,6 +281,10 @@ def agrees(written: str, slide: SlideAnswer) -> bool | None:
         return ""
     flat_w = re.sub(r"\W", "", main.lower())
     flat_s = "".join(sorted(slide.words))
+    big = {s for s in slide.words if len(s) >= 3 or s.isdigit()}
+    if {w for w in need if w.isdigit()} and {s for s in big if s.isdigit()} and not (need & big):
+        return False                                # и там и там числа, и ни одно не совпало
+    # Достаточно одного общего слова: в файле ответов ответ часто на трёх языках и с пояснением, на слайде — коротко.
     return (any(_close(w, s) for w in need for s in slide.words)
             or (len(flat_w) >= 4 and flat_w in "".join(slide.words)) or flat_w in flat_s)
 
@@ -375,7 +381,7 @@ def question_answer_pairs(pkg) -> list[str]:
                 got = slide_answer(q_xml, a_xml, height)
                 shown = " — ".join(x for x in (got.choice, " / ".join(new)) if x)
                 line += f"\n     слайд: {shown[:120] or got.show() or '—'} (слайд {rnd.answers[i]})"
-            if same:
+            if same and i < len(mine):
                 line += f"\n     файл: {mine[i]}"
             out.append(line)
         if mine and not same:

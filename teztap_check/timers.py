@@ -185,12 +185,12 @@ def shape_sound(deck: Deck, part: str, name: str) -> bool:
         return True               # файла не нашли — считаем, что звучит: таймер тогда не трогаем зря
 
 
-def timer_changes(deck: Deck, write: bool = False) -> list[tuple[int, Change]]:
-    """(слайд, что не так) по всем слайдам с таймером. write=True — исправить в deck."""
+def timer_changes(deck: Deck, write: bool = False, skip: frozenset = frozenset()) -> list[tuple[int, Change]]:
+    """(слайд, что не так) по всем слайдам с таймером. write=True — исправить в deck; слайды из skip не трогать."""
     out = []
     for n, part in enumerate(deck.slide_order(), 1):
         xml = deck.text(part)
-        if "<a:videoFile" not in xml:
+        if "<a:videoFile" not in xml or n in skip:
             continue
         new, changes = fix_slide(xml, lambda name, part=part: shape_sound(deck, part, name))
         if changes and write:
