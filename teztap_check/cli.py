@@ -2,7 +2,7 @@
 
     check <папка|pptx> [--docx F] [--kind K] [--previous ПАПКА]   отчёт; код 0 — критичного нет, 1 — есть
     pairs <папка|pptx> [--docx F]                                  все пары «вопрос — ответ — строка файла»
-    fix   <папка|pptx> --only labels,highlights,timers             починки в копии «… түзетілді.pptx»
+    fix   <папка|pptx> [--only labels,highlights,timers,title] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
     ack   <папка|pptx> <ключ> --reason "…"                         «так задумано» для этого пакета
 """
 
@@ -80,8 +80,15 @@ def pairs(args) -> int:
 
 def fix(args) -> int:
     pptx = find_files(Path(args.target))[0]
-    only = {name.strip() for name in args.only.split(",") if name.strip()}
-    target, done = fixes.apply(pptx, only)
+    only = {name.strip() for name in (args.only or "").split(",") if name.strip()}
+    repeats = []
+    for item in args.repeat or []:
+        if not re.fullmatch(r"\d+:\d+:\d+", item):
+            raise ValueError(f"--repeat «{item}»: нужно «раунд:вопрос:слайд повтора», например 4:2:117")
+        repeats.append(tuple(int(x) for x in item.split(":")))
+    if not only and not repeats:
+        raise ValueError("не сказано, что чинить: --only " + ",".join(FIXES) + " и/или --repeat раунд:вопрос:слайд")
+    target, done = fixes.apply(pptx, only, repeats)
     if not target:
         print("Чинить нечего: таких ошибок в пакете нет. Копия не создавалась.")
         return 0
@@ -118,7 +125,9 @@ def parser() -> argparse.ArgumentParser:
     s.set_defaults(run=pairs)
     f = sub.add_parser("fix", help="починить в копии файла")
     f.add_argument("target")
-    f.add_argument("--only", required=True, help="что чинить, через запятую: " + ", ".join(FIXES))
+    f.add_argument("--only", help="что чинить, через запятую: " + ", ".join(FIXES))
+    f.add_argument("--repeat", action="append", metavar="РАУНД:ВОПРОС:СЛАЙД",
+                   help="поставить вопрос раунда на слайд повтора (текст — со слайда вопроса); можно несколько раз")
     f.set_defaults(run=fix)
     a = sub.add_parser("ack", help="отметить находку «так задумано»")
     a.add_argument("target")

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 CRITICAL, IMPORTANT, MINOR = "critical", "important", "minor"
 SEVERITIES = (CRITICAL, IMPORTANT, MINOR)
 SEVERITY_NAMES = {CRITICAL: "КРИТИЧНО", IMPORTANT: "ВАЖНО", MINOR: "МЕЛОЧЬ"}
-FIXES = ("labels", "highlights", "timers")
+FIXES = ("labels", "highlights", "timers", "title")
 
 
 @dataclass(frozen=True)
@@ -17,7 +17,7 @@ class Finding:
     text: str                       # по-русски, с номерами слайдов
     slides: tuple = ()
     detail: str = ""                # что именно: "аралық ұпайлар", "II-4"
-    fix: "str | None" = None        # "labels" | "highlights" | "timers" | None
+    fix: "str | None" = None        # имя из FIXES | None
 
     @property
     def key(self) -> str:

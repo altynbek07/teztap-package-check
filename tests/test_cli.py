@@ -166,3 +166,14 @@ def test_unreadable_kind_is_said_in_the_report(tmp_path, capsys):
     main(["check", str(tmp_path)])
     out = capsys.readouterr().out
     assert "вопросы этого типа игры не читаются" in out and "повтор" not in out
+
+
+def test_fix_repeat_from_the_command_line(tmp_path, capsys):
+    from factory import classic, question, where
+    slides = classic()
+    i = where(slides, 4, 2, 1)
+    slides[i] = question(4, 3, 9)
+    src = make_pptx(tmp_path, slides)
+    assert main(["fix", str(src), "--repeat", f"4:2:{i + 1}"]) == 0
+    assert "поставлен вопрос 2" in capsys.readouterr().out
+    assert main(["fix", str(src)]) == 2

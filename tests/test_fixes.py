@@ -5,7 +5,7 @@ from teztap_check.fixes import apply, fixed_path
 from teztap_check.package import load
 from teztap_check.rules import load_rules
 
-from factory import classic, effect_group, make_pptx, media_timing, timing, where
+from factory import classic, effect_group, make_pptx, media_timing, question, question_text, timing, where
 
 
 def broken(tmp_path):
@@ -71,3 +71,61 @@ def test_nothing_to_fix_makes_no_copy(tmp_path):
     src = make_pptx(tmp_path, classic())
     out, done = apply(src, {"labels", "highlights", "timers"})
     assert out is None and done == [] and [p.name for p in tmp_path.glob("*.pptx")] == [src.name]
+
+
+# ---------- титульник ----------
+
+def test_title_number_and_date_are_taken_from_the_file_name(tmp_path):
+    slides = classic()
+    slides[1].texts = ["№211", "09.07.2026"]
+    src = make_pptx(tmp_path, slides)
+    assert checks_of(src) == ["title", "title"]
+    out, done = apply(src, {"title"})
+    assert checks_of(out) == []
+    assert "№211 → №900" in " ".join(done) and "09.07.2026 → 01.01.2027" in " ".join(done)
+
+
+def test_replace_in_text_split_into_runs():
+    from lxml import etree
+    from teztap_check.fixes import replace_span
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    p = etree.fromstring(f'<a:p xmlns:a="{a}"><a:r><a:t>№2</a:t></a:r><a:r><a:t>11 куиз</a:t></a:r></a:p>')
+    replace_span(list(p.iter(f"{{{a}}}t")), 1, 4, "900")
+    assert [t.text for t in p.iter(f"{{{a}}}t")] == ["№900", " куиз"]
+
+
+# ---------- повтор ----------
+
+def repeat_twice(tmp_path):
+    """В повторе 4-го раунда вместо вопроса 2 ещё раз стоит вопрос 3. Возвращает файл и номер этого слайда."""
+    slides = classic()
+    i = where(slides, 4, 2, 1)
+    slides[i] = question(4, 3, 9)
+    return make_pptx(tmp_path, slides), i + 1
+
+
+def test_missing_question_is_put_into_the_repeat(tmp_path):
+    from teztap_check.reading import question_id
+    src, slide = repeat_twice(tmp_path)
+    before = src.read_bytes()
+    assert "repeat" in checks_of(src)
+    out, done = apply(src, set(), [(4, 2, slide)])
+    assert src.read_bytes() == before and checks_of(out) == [] and f"слайд {slide}" in done[0]
+    with load(out) as pkg:
+        assert question_id(pkg.xml(slide)) == (2,) and question_text(4, 2) in pkg.xml(slide)
+
+
+def test_repeat_fix_refuses_a_slide_outside_the_repeat(tmp_path):
+    src, slide = repeat_twice(tmp_path)
+    with pytest.raises(ValueError):
+        apply(src, set(), [(4, 2, slide + 30)])
+    assert [p.name for p in tmp_path.glob("*.pptx")] == [src.name]
+
+
+def test_repeat_fix_refuses_a_question_with_several_text_blocks(tmp_path):
+    slides = classic()
+    slides[where(slides, 4, 2)].texts.insert(2, "A) один B) два")
+    i = where(slides, 4, 2, 1)
+    slides[i] = question(4, 3, 9)
+    with pytest.raises(ValueError, match="вручную"):
+        apply(make_pptx(tmp_path, slides), set(), [(4, 2, i + 1)])

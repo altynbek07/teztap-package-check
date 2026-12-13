@@ -29,9 +29,9 @@ def run(pkg, rules) -> list:
             continue
         if int(number.group(1)) != pkg.number:
             found.setdefault("номер", Finding(CHECK, rules.sev(CHECK), f"Слайд {n}: на титульнике №{number.group(1)}, "
-                                              f"а в имени файла — TT_{pkg.number}", (n,), "номер"))
+                                              f"а в имени файла — TT_{pkg.number}", (n,), "номер", fix="title"))
         date = re.search(r"\d{2}\.\d{2}\.\d{4}", text)
         if date and want_date and date.group(0) != want_date:
             found.setdefault("дата", Finding(CHECK, rules.sev(CHECK), f"Слайд {n}: на титульнике дата {date.group(0)}, "
-                                             f"а в имени файла — {want_date}", (n,), "дата"))
+                                             f"а в имени файла — {want_date}", (n,), "дата", fix="title"))
     return list(found.values())
