@@ -130,3 +130,13 @@ def test_timer_that_never_starts(tmp_path):
     timers = {f.slides[0]: f for f in found(make_pptx(tmp_path, slides)) if f.check == "timers"}
     assert timers[q + 1].severity == "critical" and "не запускается" in timers[q + 1].text
     assert timers[a + 1].severity == "minor" and "убрать" in timers[a + 1].text
+
+
+def test_answer_letter_shown_as_a_second_copy_of_the_option():
+    """TT_241 I-1: на слайде ответа буква «А» (кириллицей) стоит ещё раз поверх вариантов — это и есть ответ."""
+    from factory import HEIGHT, _slide_parts
+    from teztap_check.answers import slide_answer
+    q = Slide(["1-КЕЗЕҢ", "Нешінші рет атап өтілуде?", "А", "B", "C", "D"])
+    a = Slide(q.texts + ["А", "1995-2008 жылдар аралығында және 2022 жылдан бері"])
+    got = slide_answer(_slide_parts(1, q)[0], _slide_parts(2, a)[0], HEIGHT)
+    assert got.choice == "A" and agrees("A) 19", got) is True

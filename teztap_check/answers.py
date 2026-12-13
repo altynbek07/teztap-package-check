@@ -190,6 +190,13 @@ def slide_answer(question_xml: str, answer_xml: str, height: int) -> SlideAnswer
     lone = {s.text.translate(TO_LATIN) for s in new if re.fullmatch(f"[{LETTER}]", s.text)}
     if len(lone) == 1:
         return SlideAnswer(choice=lone.pop())
+    # TT_241 I-1: буква ответа стоит на слайде ответа ещё раз — второй копией поверх вариантов
+    def letters(items) -> Counter:
+        return Counter(s.text.translate(TO_LATIN) for s in items if re.fullmatch(f"[{LETTER}]", s.text))
+
+    extra = letters(a) - letters(q)
+    if len(extra) == 1:
+        return SlideAnswer(choice=next(iter(extra)))
     # текстовый ответ — короткая надпись, которой не было на слайде вопроса (длинное — пояснение или текст песни)
     short = [s for s in new if len(s.text.split()) <= 8] + lit
     return SlideAnswer(words=set().union(*(words(s.text) | words(s.pieces) for s in short)) if short else set())
