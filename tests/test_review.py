@@ -119,3 +119,14 @@ def test_pairs_does_not_crash_without_answers(tmp_path, capsys):
     a = find(slides, "ДҰРЫС ЖАУАПТАР")
     del slides[a:where(slides, 1, 10, 1) + 1]
     assert main(["pairs", str(make_pptx(tmp_path, slides, "TT_900_әнменәнші_ХХ_010127.pptx"))]) == 0
+
+
+def test_timer_that_never_starts(tmp_path):
+    """На слайде вопроса — критично (отсчёта не будет); на слайде ответа — мелочь: лишний таймер, убрать."""
+    slides = classic()
+    q, a = where(slides, 1, 3), where(slides, 1, 3, 2)
+    slides[q].videos = ["30 sec"]
+    slides[a].videos = ["30 sec"]
+    timers = {f.slides[0]: f for f in found(make_pptx(tmp_path, slides)) if f.check == "timers"}
+    assert timers[q + 1].severity == "critical" and "не запускается" in timers[q + 1].text
+    assert timers[a + 1].severity == "minor" and "убрать" in timers[a + 1].text
