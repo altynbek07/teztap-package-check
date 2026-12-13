@@ -12,18 +12,48 @@
 
 ## Установка (один раз)
 
-1. Откройте приложение Claude → вкладка **Code**.
-2. Нажмите **+** рядом с полем ввода → **Add plugins** (или напишите `/plugin`).
-3. Добавьте маркетплейс: `altynbek07/teztap-package-check`.
-4. Установите плагин **teztap-package-check** из маркетплейса **teztap**.
-5. Включите автообновление: `/plugin` → **Marketplaces** → **teztap** → **Enable auto-update**. Без этого новые
-   правила сами не придут.
+1. Откройте приложение Claude → вкладка **Code**, выберите любую папку.
+2. Вставьте в поле ввода это сообщение и отправьте:
 
-То же одной командой в поле ввода:
+   ```
+   Установи плагин https://github.com/altynbek07/teztap-package-check по инструкции из его README и включи автообновление
+   ```
 
-```
-/plugin install teztap-package-check --marketplace altynbek07/teztap-package-check
-```
+3. Claude спросит разрешение на несколько действий — разрешите. Когда он скажет, что готово, закройте приложение
+   и откройте заново.
+
+Больше ничего делать не нужно: дальше — раздел «Как пользоваться».
+
+### Инструкция для Claude: как установить этот плагин
+
+Пользователь — редактор, не программист: не просите его набирать команды, сделайте всё сами и скажите простыми
+словами, что получилось.
+
+1. В терминале: `claude plugin marketplace add altynbek07/teztap-package-check`, затем
+   `claude plugin install teztap-package-check@teztap`.
+2. **После** этих команд (они переписывают запись) включите автообновление: в файле настроек пользователя
+   `~/.claude/settings.json` в записи `extraKnownMarketplaces.teztap` добавьте `"autoUpdate": true`. Остальное в
+   файле не трогайте. Должно получиться:
+
+   ```json
+   {
+     "extraKnownMarketplaces": {
+       "teztap": {
+         "source": { "source": "github", "repo": "altynbek07/teztap-package-check" },
+         "autoUpdate": true
+       }
+     },
+     "enabledPlugins": { "teztap-package-check@teztap": true }
+   }
+   ```
+
+3. Если команды `claude` в терминале нет — впишите в `~/.claude/settings.json` обе записи из примера выше вручную
+   (сохранив всё, что там уже есть): плагин поставится при следующем запуске.
+4. Проверьте: `claude plugin list` показывает `teztap-package-check@teztap`. Попросите пользователя перезапустить
+   приложение и написать «проверь пакет» в папке с презентацией.
+
+Вручную то же самое: `/plugin` → добавить маркетплейс `altynbek07/teztap-package-check` → установить
+**teztap-package-check** → **Marketplaces** → **teztap** → **Enable auto-update**.
 
 ## Как пользоваться
 
