@@ -177,7 +177,7 @@ def test_repeat_present_but_slide_says_no(tmp_path):
 
 def test_no_repeat_and_slide_says_so_is_fine(tmp_path):
     slides = themed()                                           # III раунд без повтора, слайд правил так и говорит
-    a, b = where(slides, 3, 7), where(slides, 3, 1, 2) - 1
+    a, b = where(slides, 3, 7), where(slides, 3, 1, 2) - 2       # повтор убран, таймер перед ответами остался
     del slides[a + 1:b]
     slides[rules_slide(slides, 3)].texts[1] = "СҰРАҚТАР ҚАЙТАЛАНБАЙДЫ"
     assert check(tmp_path, slides, "themed") == []
@@ -313,3 +313,26 @@ def test_promo_is_not_required_before_teztap_online_launch(tmp_path):
     late = make_pptx(tmp_path, slides, "TT_259_классика_ХХ_101226.pptx")
     with load(late) as pkg:
         assert [f.check for f in run_all(pkg, load_rules("classic")) if f.check == "promo"] == ["promo"]
+
+
+# ---------- таймер сдачи бланков (TT_261, 15.12.2026: «в 6 туре не было слайда таймера для сдачи бланка») ----------
+
+
+@pytest.mark.parametrize("kind", ["classic", "music"])
+def test_missing_submit_timer_is_critical(tmp_path, kind):
+    slides = MAKE[kind]()
+    heading = where(slides, 6, 1, 1) - 1                       # «ДҰРЫС ЖАУАПТАР» VI раунда
+    assert slides[heading].texts == ["ДҰРЫС ЖАУАПТАР"]
+    del slides[heading - 1]                                    # таймер перед ним
+    f = one(check(tmp_path, slides, kind), "submit_timer")
+    donor = where(slides, 5, 1, 1 if kind == "music" else 2) - 1   # таймер V раунда
+    assert f.severity == "critical" and f.slides == (heading,) and f.detail == "6"
+    assert f"слайд {heading}" in f.text and f"слайд {donor}" in f.text, f.text
+
+
+def test_missing_submit_timer_in_first_round_names_the_next_timer(tmp_path):
+    slides = classic()
+    heading = where(slides, 1, 1, 2) - 1
+    del slides[heading - 1]
+    f = one(check(tmp_path, slides), "submit_timer")
+    assert f"слайд {where(slides, 2, 1, 2) - 1}" in f.text, f.text

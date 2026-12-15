@@ -62,6 +62,7 @@
     "labels": "important",
     "highlights": "critical",
     "repeat": "critical",
+    "submit_timer": "critical",
     "answer_key": "critical",
     "timers": "critical",
     "media": "critical",

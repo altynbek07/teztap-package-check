@@ -217,7 +217,7 @@ def answer(r: int, q: int, count: int) -> Slide:
 
 
 def round_slides(r: int, name: str, count: int, repeat: bool, says: str | None = None, seconds: int = 30) -> list:
-    """Раунд: видео-название, заставка, слайд правил, вопросы, повтор, ответы.
+    """Раунд: видео-название, заставка, слайд правил, вопросы, повтор, таймер сдачи бланков, ответы.
     says — что слайд правил говорит про повтор; None — по факту."""
     says = says if says is not None else ("Бұл кезең сұрақтары қайталанады" if repeat
                                           else "Бұл кезең сұрақтары қайталанбайды")
@@ -227,8 +227,13 @@ def round_slides(r: int, name: str, count: int, repeat: bool, says: str | None =
     out += [question(r, q, count) for q in range(1, count + 1)]
     if repeat:
         out += [Slide(["СҰРАҚТАРДЫ ҚАЙТАЛАУ"])] + [question(r, q, count) for q in range(1, count + 1)]
-    out += [Slide(["ДҰРЫС ЖАУАПТАР"])] + [answer(r, q, count) for q in range(1, count + 1)]
+    out += [timer(), Slide(["ДҰРЫС ЖАУАПТАР"])] + [answer(r, q, count) for q in range(1, count + 1)]
     return out
+
+
+def timer() -> Slide:
+    """Таймер сдачи бланков перед ответами раунда (у франшизы надпись чаще на макете, видео — на нём же)."""
+    return Slide(["ПАРАҚТАРДЫ ТАПСЫРАМЫЗ"], videos=1)
 
 
 def opening(number: int = 900, date: str = "01.01.2027") -> list:
