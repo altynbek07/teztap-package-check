@@ -20,7 +20,7 @@ from .reading import LABEL, Round, Shape, highlighted, round_intros, shapes, sli
 
 TO_LATIN = str.maketrans("АВСДавсд", "ABCDABCD")   # в docx бывает кириллическая «С (…)»
 LETTER = "A-DАВСД"
-CHOICE = re.compile(rf"^\s*([{LETTER}])\s*(?:[).:\-–]\s*|\(|$)")   # «C (…)», «Д) 1909», «D - …»
+CHOICE = re.compile(rf"^\s*([{LETTER}])\s*(?:[).:,\-–]\s*|\(|$)")   # «C (…)», «Д) 1909», «D - …», «B, 2020»
 
 
 @dataclass(frozen=True)

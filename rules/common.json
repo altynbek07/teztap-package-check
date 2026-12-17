@@ -73,6 +73,7 @@
     "scripts": "important",
     "title": "important",
     "promo": "minor",
-    "template_diff": "minor"
+    "template_diff": "minor",
+    "logos": "minor"
   }
 }

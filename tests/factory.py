@@ -36,6 +36,7 @@ class Slide:
     shape_names: list = field(default_factory=list)
     timing_xml: str = ""
     video_data: Union[bytes, None] = None  # содержимое первого видео (по нему считается CRC)
+    pictures: list = field(default_factory=list)   # картинки: (имя файла без .png, x, y, cx, cy) в EMU
 
     def video_names(self) -> list:
         return list(self.videos) if isinstance(self.videos, list) else [f"video {i + 1}" for i in range(self.videos)]
@@ -65,6 +66,24 @@ def _pic(sid: int, name: str, kind: str, rid: str) -> str:
             f'<a:{kind}File r:link="{rid}"/><p:extLst><p:ext uri="{{DAA4B4D4-6D71-4841-9C94-3DE7FCFB9230}}">'
             f'<p14:media {P14} r:embed="{rid}"/></p:ext></p:extLst></p:nvPr></p:nvPicPr><p:spPr><a:xfrm>'
             f'<a:off x="0" y="0"/><a:ext cx="100" cy="100"/></a:xfrm></p:spPr></p:pic>')
+
+
+def _image(sid: int, name: str, rid: str, box: tuple) -> str:
+    x, y, cx, cy = box
+    return (f'<p:pic><p:nvPicPr><p:cNvPr id="{sid}" name="{escape(name)}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr>'
+            f'<p:blipFill><a:blip r:embed="{rid}"/></p:blipFill><p:spPr><a:xfrm><a:off x="{x}" y="{y}"/>'
+            f'<a:ext cx="{cx}" cy="{cy}"/></a:xfrm></p:spPr></p:pic>')
+
+
+def _images(pictures: list, start_sid: int, prefix: str) -> tuple[str, str, dict]:
+    """Картинки (имя, x, y, cx, cy): XML фигур, связи, файлы. Одно имя — один и тот же файл (те же байты)."""
+    tree, rels, media = "", "", {}
+    for k, (name, *box) in enumerate(pictures):
+        rid = f"{prefix}{k + 1}"
+        media[f"ppt/media/{name}.png"] = f"png {name}".encode()
+        rels += f'<Relationship Id="{rid}" Type="{REL}/image" Target="../media/{name}.png"/>'
+        tree += _image(start_sid + k, f"Picture {name}", rid, tuple(box))
+    return tree, rels, media
 
 
 def timing(groups: str, nodes: str = "") -> str:
@@ -142,6 +161,9 @@ def _slide_parts(n: int, slide: Slide) -> tuple[str, str, dict]:
     for _ in range(max(0, slide.extra_shapes - len(kinds) - len(slide.shape_names))):
         tree += _sp(sid, f"Shape {sid}", None, 0)
         sid += 1
+    pic_tree, pic_rels, pic_media = _images(slide.pictures, sid, "rIdP")
+    tree, rels, media = tree + pic_tree, rels + pic_rels, {**media, **pic_media}
+    rels += f'<Relationship Id="rIdL" Type="{REL}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>'
     anim = slide.timing_xml or (timing("".join(effect_group(c, "2") for c in range(slide.clicks)))
                                 if slide.clicks else "")
     xml = (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld {NS}><p:cSld><p:spTree><p:nvGrpSpPr>'
@@ -153,7 +175,9 @@ def _slide_parts(n: int, slide: Slide) -> tuple[str, str, dict]:
     return xml, rels_xml, media
 
 
-def make_pptx(folder: Path, slides: list, name: str = "TT_900_классика_ХХ_010127.pptx") -> Path:
+def make_pptx(folder: Path, slides: list, name: str = "TT_900_классика_ХХ_010127.pptx",
+              layout: Union[list, None] = None) -> Path:
+    """layout — картинки макета всех слайдов (имя, x, y, cx, cy), например логотип у верхнего края."""
     path = Path(folder) / name
     ids = "".join(f'<p:sldId id="{255 + n}" r:id="rId{n}"/>' for n in range(1, len(slides) + 1))
     pres_rels = "".join(f'<Relationship Id="rId{n}" Type="{REL}/slide" Target="slides/slide{n}.xml"/>'
@@ -165,7 +189,7 @@ def make_pptx(folder: Path, slides: list, name: str = "TT_900_классика_�
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.'
                    'org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.'
                    'openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>'
-                   '<Default Extension="mp4" ContentType="video/mp4"/><Default Extension="mp3" ContentType="audio/mpeg"/>'
+                   '<Default Extension="mp4" ContentType="video/mp4"/><Default Extension="mp3" ContentType="audio/mpeg"/><Default Extension="png" ContentType="image/png"/>'
                    '<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-'
                    f'officedocument.presentationml.presentation.main+xml"/>{types}</Types>')
         z.writestr("ppt/presentation.xml",
@@ -174,12 +198,26 @@ def make_pptx(folder: Path, slides: list, name: str = "TT_900_классика_�
         z.writestr("ppt/_rels/presentation.xml.rels",
                    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.'
                    f'openxmlformats.org/package/2006/relationships">{pres_rels}</Relationships>')
+        lay_tree, lay_rels, lay_media = _images(layout or [], 2, "rId")
+        z.writestr("ppt/slideLayouts/slideLayout1.xml",
+                   f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout {NS}><p:cSld><p:spTree>'
+                   f'<p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{lay_tree}'
+                   f'</p:spTree></p:cSld></p:sldLayout>')
+        z.writestr("ppt/slideLayouts/_rels/slideLayout1.xml.rels",
+                   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.'
+                   f'openxmlformats.org/package/2006/relationships">{lay_rels}</Relationships>')
+        written = set()
+        for part, data in lay_media.items():
+            z.writestr(part, data)
+            written.add(part)
         for n, slide in enumerate(slides, 1):
             xml, rels, media = _slide_parts(n, slide)
             z.writestr(f"ppt/slides/slide{n}.xml", xml)
             z.writestr(f"ppt/slides/_rels/slide{n}.xml.rels", rels)
             for part, data in media.items():
-                z.writestr(part, data)
+                if part not in written:             # одна и та же картинка на нескольких слайдах — один файл
+                    z.writestr(part, data)
+                    written.add(part)
     return path
 
 

@@ -5,7 +5,7 @@ import pytest
 from teztap_check.finding import Finding
 from teztap_check.package import detect_kind, find_files, load
 
-from factory import Slide, classic, make_pptx
+from factory import Slide, classic, make_pptx, music, themed
 
 
 @pytest.mark.parametrize("name, kind, number", [
@@ -83,6 +83,22 @@ def test_unreadable_kind(tmp_path):
 def test_load_classic(tmp_path):
     pkg = load(make_pptx(tmp_path, classic()))
     assert (pkg.kind, pkg.number, pkg.readable, len(pkg.rounds)) == ("classic", 900, True, 6)
+
+
+def test_music_without_name_marker_is_found_by_matrix_round(tmp_path):
+    """TT_261 «найнтиуан»: в имени нет «әнменәнші», а раунд «МАТРИЦА» бывает только в музыкальной игре."""
+    pkg = load(make_pptx(tmp_path, music(), "TT_901_найнтиуан_РҚ_151226.pptx"))
+    assert pkg.kind == "music"
+
+
+def test_themed_without_matrix_round_stays_themed(tmp_path):
+    pkg = load(make_pptx(tmp_path, themed(), "TT_902_саяхат_ӘҚ_061226.pptx"))
+    assert pkg.kind == "themed"
+
+
+def test_kind_given_by_hand_wins(tmp_path):
+    pkg = load(make_pptx(tmp_path, music(), "TT_901_найнтиуан_РҚ_151226.pptx"), kind="themed")
+    assert pkg.kind == "themed"
 
 
 def test_finding_key():

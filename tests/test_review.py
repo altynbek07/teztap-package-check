@@ -140,3 +140,10 @@ def test_answer_letter_shown_as_a_second_copy_of_the_option():
     a = Slide(q.texts + ["А", "1995-2008 жылдар аралығында және 2022 жылдан бері"])
     got = slide_answer(_slide_parts(1, q)[0], _slide_parts(2, a)[0], HEIGHT)
     assert got.choice == "A" and agrees("A) 19", got) is True
+
+
+@pytest.mark.parametrize("written, choice, same", [
+    ("B, 2020", "B", True), ("C, 2017", "C", True), ("C, 2017", "B", False), ("A, C", "AC", True)])
+def test_letter_with_comma_and_option_text(written, choice, same):
+    """TT_261 VII-5, VII-8: в файле ответов «B, 2020» — буква и текст варианта через запятую, на слайде выделена B."""
+    assert agrees(written, SlideAnswer(choice=choice)) is same

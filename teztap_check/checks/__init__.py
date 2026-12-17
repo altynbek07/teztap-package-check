@@ -5,11 +5,11 @@ from __future__ import annotations
 import dataclasses
 
 from ..finding import IMPORTANT, Finding
-from . import (answer_key, ending, highlights, labels, media, promo, repeat, repeat_promise, required, round_titles,
-               scripts, skeleton, submit_timer, template_diff, timers, title)
+from . import (answer_key, ending, highlights, labels, logos, media, promo, repeat, repeat_promise, required,
+               round_titles, scripts, skeleton, submit_timer, template_diff, timers, title)
 
 ALL = [skeleton, required, ending, repeat_promise, repeat, submit_timer, answer_key, highlights, timers, media,
-       labels, round_titles, scripts, title, promo]
+       labels, round_titles, scripts, title, promo, logos]
 
 
 def run_all(pkg, rules, previous_folder=None) -> list:

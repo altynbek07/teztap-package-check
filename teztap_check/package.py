@@ -8,10 +8,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .deck import Deck
-from .reading import rounds
+from .reading import round_intros, rounds
 
 ANSWER_WORDS = ("жауап", "zhauap")      # так франшиза называет файл ответов
 MUSIC_WORDS = ("әнменәнші", "кпоп", "kpop")   # музыкальные игры в имени файла
+MUSIC_ROUND = "МАТРИЦА"   # раунд, который бывает только в музыкальной игре (TT_165, TT_202…TT_261)
 KIND_NAMES = {"classic": "классика", "themed": "тематика", "music": "музыкальный", "final": "финал"}
 
 
@@ -102,6 +103,8 @@ def load(pptx: Path, docx: "Path | None" = None, kind: "str | None" = None) -> P
     if found_kind is None:                      # имя файла без «TT_» — бывает, что тип и номер в имени папки
         found_kind, number = detect_kind(pptx.parent.name + "_")
     deck = Deck(pptx)
+    if found_kind == "themed" and any(name.startswith(MUSIC_ROUND) for _, _, name in round_intros(deck)):
+        found_kind = "music"                    # «тематика» — тип по умолчанию; TT_261 «найнтиуан» без «әнменәнші»
     notes: list = []
     found = rounds(deck, notes)
     return Package(path=pptx, deck=deck, kind=kind or found_kind, number=number, order=deck.slide_order(),
