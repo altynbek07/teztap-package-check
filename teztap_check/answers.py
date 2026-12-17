@@ -20,7 +20,8 @@ from .reading import LABEL, Round, Shape, highlighted, round_intros, shapes, sli
 
 TO_LATIN = str.maketrans("АВСДавсд", "ABCDABCD")   # в docx бывает кириллическая «С (…)»
 LETTER = "A-DАВСД"
-CHOICE = re.compile(rf"^\s*([{LETTER}])\s*(?:[).:,\-–]\s*|\(|$)")   # «C (…)», «Д) 1909», «D - …», «B, 2020»
+# «C (…)», «Д) 1909», «D - …», «B, 2020» (буква и текст варианта, TT_261); «A, B (оба)» — две буквы, не вариант с текстом
+CHOICE = re.compile(rf"^\s*([{LETTER}])\s*(?:[).:\-–]\s*|,(?!\s*[{LETTER}](?:\W|$))\s*|\(|$)")
 
 
 @dataclass(frozen=True)
@@ -293,7 +294,7 @@ def agrees(written: str, slide: SlideAnswer) -> bool | None:
         return False                                # и там и там числа, и ни одно не совпало
     # Достаточно одного общего слова: в файле ответов ответ часто на трёх языках и с пояснением, на слайде — коротко.
     return (any(_close(w, s) for w in need for s in slide.words)
-            or (len(flat_w) >= 4 and flat_w in "".join(slide.words)) or flat_w in flat_s)
+            or (len(flat_w) >= 4 and flat_w in "".join(slide.words)) or bool(flat_w) and flat_w in flat_s)
 
 
 def align_answers(lines: list[str], slides: list[SlideAnswer]) -> tuple[list[tuple[int, int]], list[int], list[int]]:

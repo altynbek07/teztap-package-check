@@ -104,3 +104,16 @@ def test_kind_given_by_hand_wins(tmp_path):
 def test_finding_key():
     f = Finding("required", "critical", "нет слайда", (3, 4), "аралық ұпайлар")
     assert f.key == "required:аралық ұпайлар:3-4"
+
+
+def test_previous_music_package_is_found_without_name_marker(tmp_path):
+    """Сравнение с прошлым пакетом: музыкальный TT_261 «найнтиуан» — прошлый для музыкальной игры, не для тематики."""
+    from teztap_check.checks.template_diff import previous_package
+    old = tmp_path / "old"
+    old.mkdir()
+    make_pptx(old, music(), "TT_801_найнтиуан_РҚ_151226.pptx")
+    make_pptx(old, themed(), "TT_800_саяхат_ӘҚ_061226.pptx")
+    with load(make_pptx(tmp_path, music(), "TT_901_әнменәнші_ХХ_010127.pptx")) as pkg:
+        assert previous_package(pkg, old).name.startswith("TT_801")
+    with load(make_pptx(tmp_path, themed(), "TT_902_саяхат_ӘҚ_061226.pptx")) as pkg:
+        assert previous_package(pkg, old).name.startswith("TT_800")

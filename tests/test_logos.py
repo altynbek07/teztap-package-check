@@ -45,3 +45,35 @@ def test_big_picture_of_layout_is_not_a_logo(tmp_path):
     back = ("back", 0, 0, 12_192_000, 6_858_000)
     with load(make_pptx(tmp_path, [Slide(["вопрос"], pictures=[back])], layout=[back])) as pkg:
         assert logos.run(pkg, load_rules("music")) == []
+
+
+def test_two_different_small_pictures_of_layout_alone_are_not_reported(tmp_path):
+    """В макете две разные маленькие картинки вверху, на слайде своих копий нет — это оформление макета."""
+    icon = ("icon", 10_000_000, 100_000, 500_000, 500_000)
+    with load(make_pptx(tmp_path, [Slide(["вопрос"])], layout=[LOGO, icon])) as pkg:
+        assert logos.run(pkg, load_rules("music")) == []
+
+
+def test_copy_outside_the_slide_is_not_seen(tmp_path):
+    outside = ("logo", -2_000_000, 100_000, 770_000, 770_000)
+    assert found(tmp_path, [Slide(["вопрос"], pictures=[outside])]) == []
+
+
+def test_copy_under_a_later_picture_is_not_seen(tmp_path):
+    """Копия логотипа закрыта картинкой, что лежит выше неё, — её не видно."""
+    cover = ("photo", 8_000_000, 0, 2_000_000, 2_000_000)
+    assert found(tmp_path, [Slide(["вопрос"], pictures=[RIGHT, cover])]) == []
+
+
+def test_slide_size_attributes_in_any_order(tmp_path):
+    import zipfile
+    path = make_pptx(tmp_path, [Slide(["вопрос"], pictures=[RIGHT])], layout=[LOGO])
+    fixed = tmp_path / "TT_903_әнменәнші_ХХ_010127.pptx"
+    with zipfile.ZipFile(path) as src, zipfile.ZipFile(fixed, "w") as dst:
+        for item in src.infolist():
+            data = src.read(item)
+            if item.filename == "ppt/presentation.xml":
+                data = data.replace(b'<p:sldSz cx="12192000" cy="6858000"/>', b'<p:sldSz cy="6858000" cx="12192000"/>')
+            dst.writestr(item, data)
+    with load(fixed) as pkg:
+        assert [f.slides for f in logos.run(pkg, load_rules("music"))] == [(1,)]

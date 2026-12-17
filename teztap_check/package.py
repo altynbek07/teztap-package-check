@@ -62,6 +62,27 @@ def detect_kind(name: str) -> "tuple[str | None, int | None]":
     return "themed", number
 
 
+def kind_of(pptx: Path, deck: "Deck | None" = None, look_inside: bool = True) -> "tuple[str | None, int | None]":
+    """Тип и номер пакета: по имени файла, без «TT_» — по имени папки. «Тематика» — тип по умолчанию: колода с раундом
+    «МАТРИЦА» — музыкальная (TT_261 «найнтиуан» без «әнменәнші»). deck — уже открытая колода; нет — откроем сами;
+    look_inside=False — только по имени (тематику от музыкальной отличать не нужно)."""
+    kind, number = detect_kind(pptx.name)
+    if kind is None:
+        kind, number = detect_kind(pptx.parent.name + "_")
+    if kind != "themed" or not look_inside:
+        return kind, number
+    own = deck or Deck(pptx)
+    try:
+        if any(name.startswith(MUSIC_ROUND) for _, _, name in round_intros(own)):
+            kind = "music"
+    except Exception:                       # noqa: BLE001 — битая чужая колода остаётся при типе по имени
+        pass
+    finally:
+        if deck is None:
+            own.close()
+    return kind, number
+
+
 def _visible(folder: Path, ext: str) -> list:
     return sorted(p for p in folder.iterdir()
                   if p.is_file() and p.suffix.lower() == ext and not p.name.startswith(("~$", ".")))
@@ -99,12 +120,8 @@ def find_files(target: Path) -> "tuple[Path, Path | None, list[str]]":
 
 def load(pptx: Path, docx: "Path | None" = None, kind: "str | None" = None) -> Package:
     pptx = Path(pptx)
-    found_kind, number = detect_kind(pptx.name)
-    if found_kind is None:                      # имя файла без «TT_» — бывает, что тип и номер в имени папки
-        found_kind, number = detect_kind(pptx.parent.name + "_")
     deck = Deck(pptx)
-    if found_kind == "themed" and any(name.startswith(MUSIC_ROUND) for _, _, name in round_intros(deck)):
-        found_kind = "music"                    # «тематика» — тип по умолчанию; TT_261 «найнтиуан» без «әнменәнші»
+    found_kind, number = kind_of(pptx, deck)
     notes: list = []
     found = rounds(deck, notes)
     return Package(path=pptx, deck=deck, kind=kind or found_kind, number=number, order=deck.slide_order(),

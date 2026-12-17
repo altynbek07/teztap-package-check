@@ -147,3 +147,10 @@ def test_answer_letter_shown_as_a_second_copy_of_the_option():
 def test_letter_with_comma_and_option_text(written, choice, same):
     """TT_261 VII-5, VII-8: в файле ответов «B, 2020» — буква и текст варианта через запятую, на слайде выделена B."""
     assert agrees(written, SlideAnswer(choice=choice)) is same
+
+
+@pytest.mark.parametrize("written, slide, same", [
+    ("A, B (оба)", SlideAnswer(choice="A"), False), ("А, (Москва)", SlideAnswer(words={"астана"}), False)])
+def test_comma_does_not_hide_a_wrong_answer(written, slide, same):
+    """Ревью 17.12.2026: «A, B (оба)» — две буквы, а не буква и текст; пустой текст после буквы — не совпадение."""
+    assert agrees(written, slide) is same

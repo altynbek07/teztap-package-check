@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 
 from ..finding import Finding
-from ..package import detect_kind, load
+from ..package import kind_of, load
 from ..reading import shapes
 from .required import slide_texts
 
@@ -27,9 +27,7 @@ def previous_package(pkg, folder: "Path | None") -> "Path | None":
     for p in Path(folder).rglob("*.pptx"):
         if p.name.startswith(("~$", ".")):
             continue
-        kind, number = detect_kind(p.name)
-        if kind is None:
-            kind, number = detect_kind(p.parent.name + "_")
+        kind, number = kind_of(p, look_inside=pkg.kind in ("themed", "music"))
         if kind == pkg.kind and number is not None and number < pkg.number:
             older.append((number, p.stat().st_mtime, p))
     return max(older)[2] if older else None
@@ -48,9 +46,7 @@ def donor(pkg, folder: "Path | None", marker: str) -> str:
     for p in Path(folder).rglob("*.pptx"):
         if p.name.startswith(("~$", ".")) or p.resolve() == Path(pkg.path).resolve():
             continue
-        kind, number = detect_kind(p.name)
-        if kind is None:
-            kind, number = detect_kind(p.parent.name + "_")
+        kind, number = kind_of(p, look_inside=pkg.kind in ("themed", "music"))
         if kind == pkg.kind and number is not None and number != pkg.number:
             packs.append((number, p.stat().st_mtime, p))
     for number, _, path in sorted(packs, reverse=True)[:LOOK_BACK]:
