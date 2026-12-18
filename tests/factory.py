@@ -37,6 +37,7 @@ class Slide:
     timing_xml: str = ""
     video_data: Union[bytes, None] = None  # содержимое первого видео (по нему считается CRC)
     pictures: list = field(default_factory=list)   # картинки: (имя файла без .png, x, y, cx, cy) в EMU
+    raw: list = field(default_factory=list)        # готовые фигуры <p:sp>…</p:sp> — в конец слайда
 
     def video_names(self) -> list:
         return list(self.videos) if isinstance(self.videos, list) else [f"video {i + 1}" for i in range(self.videos)]
@@ -162,7 +163,7 @@ def _slide_parts(n: int, slide: Slide) -> tuple[str, str, dict]:
         tree += _sp(sid, f"Shape {sid}", None, 0)
         sid += 1
     pic_tree, pic_rels, pic_media = _images(slide.pictures, sid, "rIdP")
-    tree, rels, media = tree + pic_tree, rels + pic_rels, {**media, **pic_media}
+    tree, rels, media = tree + pic_tree + "".join(slide.raw), rels + pic_rels, {**media, **pic_media}
     rels += f'<Relationship Id="rIdL" Type="{REL}/slideLayout" Target="../slideLayouts/slideLayout1.xml"/>'
     anim = slide.timing_xml or (timing("".join(effect_group(c, "2") for c in range(slide.clicks)))
                                 if slide.clicks else "")

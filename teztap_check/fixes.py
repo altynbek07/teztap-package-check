@@ -1,5 +1,5 @@
 """Починки, которые плагин делает сам: надписи раундов, выделение ответа на слайде вопроса, таймеры, номер и дата
-на титульнике; по слову редактора — вопрос со своего слайда на слайд повтора.
+на титульнике, надпись поверх слова — на своё слово; по слову редактора — вопрос со своего слайда на слайд повтора.
 
 Исходный файл не меняется никогда: исправления пишутся в копию «<имя> түзетілді.pptx» рядом, после записи копия
 проверяется на целостность архива."""
@@ -15,6 +15,7 @@ from lxml import etree
 from .acks import base_stem
 from .checks.highlights import lit
 from .checks.labels import wrong_labels
+from .checks.overlays import misplaced
 from .checks.title import file_date, title_slide
 from .deck import Deck
 from .finding import FIXES
@@ -110,6 +111,88 @@ def drop_answer_timers(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
             gone.append(f"слайд {n}: убран таймер «{slide.names.get(sid, 'таймер')}»")
         deck.write(part, _dump(root))
     return gone
+
+
+def move_overlays(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
+    """Надпись поверх текста не на своём слове → копия текста под ней, на том же месте, где видно только это слово
+    в цвете надписи. Такая копия ложится на текст точно при любом шрифте и кернинге; анимация надписи остаётся."""
+    order, done = deck.slide_order(), []
+    for n, part in enumerate(order, 1):
+        xml = deck.text(part)
+        misses = [] if n in skip or xml.count("<a:t>") < 2 else misplaced(xml)
+        if not misses:
+            continue
+        root = etree.fromstring(xml.encode())
+        by_id = {sp.find(f"{P}nvSpPr/{P}cNvPr").get("id"): sp for sp in root.iter(f"{P}sp")}
+        for miss in misses:
+            top, base = by_id[miss.sid], by_id[miss.base]
+            fill = _text_fill(top)
+            if fill is None:
+                done.append(f"слайд {n}: «{miss.word}» — цвет надписи не найден, поставить вручную")
+                continue
+            body = copy.deepcopy(base.find(f"{P}txBody"))
+            _show_only(body, miss.para, miss.offset, len(miss.word), fill)
+            top.replace(top.find(f"{P}txBody"), body)
+            xfrm = top.find(f"{P}spPr/{A}xfrm")
+            xfrm.getparent().replace(xfrm, copy.deepcopy(base.find(f"{P}spPr/{A}xfrm")))
+            done.append(f"слайд {n}: «{miss.word}» — точно на своём слове")
+        deck.write(part, _dump(root))
+    return done
+
+
+TEXT_FILLS = ("noFill", "solidFill", "gradFill", "blipFill", "pattFill", "grpFill")
+
+
+def _text_fill(sp):
+    """Заливка букв надписи (её цвет) — из первого куска текста или стиля надписи; None — не задана."""
+    holders = [r.find(f"{A}rPr") for r in sp.iter(f"{A}r")] + list(sp.iter(f"{A}defRPr"))
+    for rpr in holders:
+        for el in [] if rpr is None else rpr:
+            if etree.QName(el).localname in TEXT_FILLS[1:]:
+                return el
+    return None
+
+
+def _show_only(body, para: int, offset: int, length: int, fill) -> None:
+    """В тексте фигуры видны только буквы [offset, offset + length) абзаца para — с заливкой fill, остальные
+    прозрачные. Куски текста на границах слова делятся."""
+    for pi, p in enumerate(body.findall(f"{A}p")):
+        lo, hi = (offset, offset + length) if pi == para else (-1, -1)
+        pos = 0
+        for el in list(p):
+            tag = etree.QName(el).localname
+            if tag == "br":
+                pos += 1
+            elif tag == "fld":                       # поле не делится: задето словом — видно целиком
+                size = len("".join(x.text or "" for x in el.iter(f"{A}t")))
+                _paint(el, fill if pos < hi and lo < pos + size else None)
+                pos += size
+            elif tag == "r":
+                text = el.find(f"{A}t").text or ""
+                a, b = max(lo - pos, 0), min(hi - pos, len(text))
+                pieces = [(text[:a], False), (text[a:b], True), (text[b:], False)] if a < b else [(text, False)]
+                at = p.index(el)
+                p.remove(el)
+                for k, (piece, shown) in enumerate(x for x in pieces if x[0]):
+                    run = copy.deepcopy(el)
+                    run.find(f"{A}t").text = piece
+                    _paint(run, fill if shown else None)
+                    p.insert(at + k, run)
+                pos += len(text)
+
+
+def _paint(run, fill) -> None:
+    """Заливка букв куска текста: копия fill или прозрачные (тогда и без обводки, тени, свечения, подсветки)."""
+    rpr = run.find(f"{A}rPr")
+    if rpr is None:
+        rpr = etree.Element(f"{A}rPr")
+        run.insert(0, rpr)
+    drop = TEXT_FILLS + (() if fill is not None else ("ln", "effectLst", "effectDag", "highlight"))
+    for el in [x for x in rpr if etree.QName(x).localname in drop]:
+        rpr.remove(el)
+    ln = rpr.find(f"{A}ln")
+    rpr.insert(0 if ln is None else rpr.index(ln) + 1,
+               copy.deepcopy(fill) if fill is not None else etree.Element(f"{A}noFill"))
 
 
 def fix_timers(deck: Deck, skip: frozenset = frozenset()) -> list[str]:
@@ -214,9 +297,9 @@ def fix_repeat(deck: Deck, r: int, q: int, slide: int) -> str:
 
 
 APPLY = {"labels": fix_round_labels, "highlights": drop_answer_highlights, "timers": fix_timers,
-         "answer_timers": drop_answer_timers}
+         "answer_timers": drop_answer_timers, "overlays": move_overlays}
 TITLES = {"labels": "надписи раундов", "highlights": "убрано выделение ответа", "timers": "таймеры",
-          "title": "титульник", "answer_timers": "таймер на слайде ответа"}
+          "title": "титульник", "answer_timers": "таймер на слайде ответа", "overlays": "надпись поверх слова"}
 
 
 def fixed_path(pptx: Path) -> Path:

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 CRITICAL, IMPORTANT, MINOR = "critical", "important", "minor"
 SEVERITIES = (CRITICAL, IMPORTANT, MINOR)
 SEVERITY_NAMES = {CRITICAL: "КРИТИЧНО", IMPORTANT: "ВАЖНО", MINOR: "МЕЛОЧЬ"}
-FIXES = ("labels", "highlights", "timers", "title", "answer_timers")
+FIXES = ("labels", "highlights", "timers", "title", "answer_timers", "overlays")
 
 
 @dataclass(frozen=True)

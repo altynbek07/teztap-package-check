@@ -2,7 +2,7 @@
 
     check <папка|pptx> [--docx F] [--kind K] [--previous ПАПКА]   отчёт; код 0 — критичного нет, 1 — есть
     pairs <папка|pptx> [--docx F]                                  все пары «вопрос — ответ — строка файла»
-    fix   <папка|pptx> [--only labels,highlights,timers,title] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
+    fix   <папка|pptx> [--only labels,highlights,timers,title,overlays] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
     ack   <папка|pptx> <ключ> --reason "…"                         «так задумано» для этого пакета
 """
 
