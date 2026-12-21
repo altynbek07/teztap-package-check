@@ -118,4 +118,5 @@ Claude покажет находки:
 
 Установка для Claude: `claude plugin install teztap-question-search@teztap` (каталог `teztap` добавлен как выше).
 Ключ пользователь вводит сам: `/plugin configure teztap-question-search@teztap` в Claude Code, затем перезапуск
-Claude. Ключ не вставлять в чат и не писать в файлы.
+Claude. Ключ не вставлять в чат и не писать в файлы. Плагин хранит ключ в папке `~/.teztap` (файл
+`question-search.header`): после удаления плагина или отзыва ключа эту папку удалить — `rm -rf ~/.teztap`.

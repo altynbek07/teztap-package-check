@@ -4,7 +4,8 @@ set +x
 #
 # Кладёт ключ редактора из настройки плагина (Claude Code передаёт её хукам переменной
 # CLAUDE_PLUGIN_OPTION_API_KEY) в ~/.teztap/question-search.header одной строкой
-# «X-Editor-Key: <ключ>» — для `curl -H @файл` в скилле, чтобы ключ не попадал в команды.
+# «Authorization: Bearer <ключ>» — для `curl -H @файл` в скилле, чтобы ключ не попадал в команды.
+# Authorization, а не свой заголовок: его обратный прокси по умолчанию не пишет в журнал.
 #
 # - `set +x` первой строкой: унаследованная трассировка (`sh -x`, SHELLOPTS) не напечатает ключ.
 # - Пробелы и переводы строк по краям значения — след копирования: обрезаются. Остальное должно
@@ -41,7 +42,7 @@ tmp=
 trap 'if [ -n "$tmp" ]; then rm -f "$tmp"; fi' EXIT
 trap 'exit 0' HUP INT TERM
 tmp=$(mktemp "$dir/question-search.header.XXXXXX") || exit 0
-if printf 'X-Editor-Key: %s\n' "$key" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$file"; then
+if printf 'Authorization: Bearer %s\n' "$key" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$file"; then
   tmp=
 fi
 exit 0

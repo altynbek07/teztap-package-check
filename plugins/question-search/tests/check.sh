@@ -58,12 +58,12 @@ expect_quiet() {
   return 0
 }
 
-# Файл ключа ровно «X-Editor-Key: <ключ>\n», файл 600, папка 700, лишних файлов нет.
+# Файл ключа ровно «Authorization: Bearer <ключ>\n», файл 600, папка 700, лишних файлов нет.
 expect_key_file() {
   local name=$1 home=$2 key=$3
   local dir="$home/.teztap" file="$home/.teztap/question-search.header"
   local want
-  want=$(printf 'X-Editor-Key: %s\n_' "$key")
+  want=$(printf 'Authorization: Bearer %s\n_' "$key")
   if [ ! -f "$file" ]; then fail "$name: нет файла $file"; return; fi
   local got
   got=$(cat "$file"; printf _)
@@ -93,7 +93,7 @@ home_with_key() {
   local home
   home=$(new_home "$1")
   mkdir -m 700 "$home/.teztap"
-  (umask 077; printf 'X-Editor-Key: %s\n' "$KEY_A" >"$home/.teztap/question-search.header")
+  (umask 077; printf 'Authorization: Bearer %s\n' "$KEY_A" >"$home/.teztap/question-search.header")
   printf '%s' "$home"
 }
 
