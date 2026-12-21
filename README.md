@@ -106,6 +106,10 @@ Claude покажет находки:
 `skills/check-package/SKILL.md`. Тесты: `python3 -m pytest` (нужны `pytest` и `lxml`); тестовые презентации
 выдуманные, настоящих пакетов в репозитории нет. После правки правил — обновить дату в `VERSION` и `CHANGELOG.md`.
 
+Поиск вопросов (`plugins/question-search/`): после любой правки скилла или хука поднять `version` в
+`plugins/question-search/.claude-plugin/plugin.json` — версия закрепляет плагин, без неё правка до пользователей
+не дойдёт. Проверка: `bash plugins/question-search/tests/check.sh`.
+
 ## Второй плагин: «TEZTAP: поиск вопросов»
 
 Отдельный плагин в том же каталоге (`plugins/question-search/`). Пишете Claude «найди вопросы про Новый год» или
@@ -114,4 +118,4 @@ Claude покажет находки:
 
 Установка для Claude: `claude plugin install teztap-question-search@teztap` (каталог `teztap` добавлен как выше).
 Ключ пользователь вводит сам: `/plugin configure teztap-question-search@teztap` в Claude Code, затем перезапуск
-Claude. Ключ не вставлять в чат и не писать в файлы. Проверка хука: `bash plugins/question-search/tests/check.sh`.
+Claude. Ключ не вставлять в чат и не писать в файлы.

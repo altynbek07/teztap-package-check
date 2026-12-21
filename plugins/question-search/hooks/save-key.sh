@@ -1,13 +1,17 @@
 #!/bin/sh
+set +x
 # Хук SessionStart плагина «TEZTAP: поиск вопросов» (macOS и Linux).
 #
 # Кладёт ключ редактора из настройки плагина (Claude Code передаёт её хукам переменной
 # CLAUDE_PLUGIN_OPTION_API_KEY) в ~/.teztap/question-search.header одной строкой
 # «X-Editor-Key: <ключ>» — для `curl -H @файл` в скилле, чтобы ключ не попадал в команды.
 #
+# - `set +x` первой строкой: унаследованная трассировка (`sh -x`, SHELLOPTS) не напечатает ключ.
 # - Пробелы и переводы строк по краям значения — след копирования: обрезаются. Остальное должно
 #   быть токеном ^[A-Za-z0-9_-]{20,}$, иначе (и если переменной нет) файл не трогается.
-# - Папка 700, файл 600; запись во временный файл рядом и переименование — файл всегда целый.
+# - ~/.teztap — ссылка или на месте файла ключа папка: ничего не пишем (запись ушла бы не туда).
+# - Папка 700, файл 600; запись во временный файл рядом и переименование — файл всегда целый;
+#   временный файл удаляется при любом выходе, в том числе по сигналу.
 # - stdout хука SessionStart Claude Code добавляет в контекст Claude: хук не печатает ничего
 #   и всегда завершается с кодом 0, чтобы не мешать началу сессии.
 
@@ -26,11 +30,18 @@ esac
 [ -n "${HOME-}" ] || exit 0
 
 dir=$HOME/.teztap
-mkdir -p "$dir" && chmod 700 "$dir" || exit 0
+file=$dir/question-search.header
+[ -L "$dir" ] && exit 0
+mkdir -p "$dir" || exit 0
+[ -L "$dir" ] && exit 0
+[ -d "$file" ] && exit 0
+chmod 700 "$dir" || exit 0
+
+tmp=
+trap 'if [ -n "$tmp" ]; then rm -f "$tmp"; fi' EXIT
+trap 'exit 0' HUP INT TERM
 tmp=$(mktemp "$dir/question-search.header.XXXXXX") || exit 0
-if printf 'X-Editor-Key: %s\n' "$key" >"$tmp" && chmod 600 "$tmp" &&
-  mv -f "$tmp" "$dir/question-search.header"; then
-  exit 0
+if printf 'X-Editor-Key: %s\n' "$key" >"$tmp" && chmod 600 "$tmp" && mv -f "$tmp" "$file"; then
+  tmp=
 fi
-rm -f "$tmp"
 exit 0

@@ -199,48 +199,162 @@ else
   (umask 022; env -i PATH="$PATH" CLAUDE_PLUGIN_OPTION_API_KEY="$KEY_A" "$HOOK_SHELL" "$HOOK" >"$WORK/out" 2>"$WORK/err")
   RC=$?
   expect_quiet "HOME не задан — тихо" && ok "HOME не задан — код 0"
+
+  # 11. На месте файла ключа — папка: ничего не пишем (mv положил бы ключ внутрь неё).
+  home=$(new_home "")
+  mkdir -m 700 "$home/.teztap" "$home/.teztap/question-search.header"
+  run_hook "$home" "$KEY_A"
+  if expect_quiet "файл ключа — папка: тихо"; then
+    if [ -d "$home/.teztap/question-search.header" ] && [ -z "$(ls -A "$home/.teztap/question-search.header")" ] &&
+      [ "$(ls -A "$home/.teztap")" = question-search.header ]; then
+      ok "файл ключа — папка: ничего не записано"
+    else
+      fail "файл ключа — папка: что-то записано" "$(ls -AR "$home/.teztap")"
+    fi
+  fi
+
+  # 12. ~/.teztap — ссылка на чужую папку: ничего не пишем и права цели не меняем.
+  home=$(new_home "")
+  mkdir -m 755 "$home/elsewhere"
+  ln -s "$home/elsewhere" "$home/.teztap"
+  run_hook "$home" "$KEY_A"
+  if expect_quiet "~/.teztap — ссылка: тихо"; then
+    if [ -z "$(ls -A "$home/elsewhere")" ] && [ "$(mode "$home/elsewhere")" = 755 ]; then
+      ok "~/.teztap — ссылка: ничего не записано, права цели прежние"
+    else
+      fail "~/.teztap — ссылка: запись через ссылку" "$(ls -lA "$home/elsewhere"; mode "$home/elsewhere")"
+    fi
+  fi
+
+  # 13. Файл ключа — ссылка на папку: ничего не пишем в папку по ссылке.
+  home=$(new_home "")
+  mkdir -m 700 "$home/.teztap"
+  mkdir "$home/elsewhere"
+  ln -s "$home/elsewhere" "$home/.teztap/question-search.header"
+  run_hook "$home" "$KEY_A"
+  if expect_quiet "файл ключа — ссылка на папку: тихо"; then
+    if [ -z "$(ls -A "$home/elsewhere")" ] && [ -L "$home/.teztap/question-search.header" ] &&
+      [ "$(ls -A "$home/.teztap")" = question-search.header ]; then
+      ok "файл ключа — ссылка на папку: ничего не записано"
+    else
+      fail "файл ключа — ссылка на папку: что-то записано" "$(ls -lA "$home/elsewhere" "$home/.teztap")"
+    fi
+  fi
+
+  # 14–15. Сбой переименования и сигнал во время записи: файл ключа прежний, временного не
+  # осталось. `mv` подменяется своим в начале PATH: падает или шлёт хуку TERM.
+  mkdir -p "$WORK/mv-fails" "$WORK/mv-signals"
+  printf '#!/bin/sh\nexit 1\n' >"$WORK/mv-fails/mv"
+  printf '#!/bin/sh\nkill -TERM "$PPID"\nexit 1\n' >"$WORK/mv-signals/mv"
+  chmod 755 "$WORK/mv-fails/mv" "$WORK/mv-signals/mv"
+  for case_name in mv-fails mv-signals; do
+    home=$(home_with_key "")
+    before=$(snapshot "$home/.teztap/question-search.header")
+    (umask 022; env -i PATH="$WORK/$case_name:$PATH" HOME="$home" CLAUDE_PLUGIN_OPTION_API_KEY="$KEY_B" \
+      "$HOOK_SHELL" "$HOOK" >"$WORK/out" 2>"$WORK/err")
+    RC=$?
+    expect_quiet "$case_name — тихо" &&
+      expect_unchanged "$case_name — файл прежний, временного файла нет" "$home" "$before"
+  done
+
+  # 16. Унаследованная трассировка (`sh -x`, SHELLOPTS=xtrace у bash) не печатает ключ.
+  for case_name in "sh -x" "SHELLOPTS=xtrace"; do
+    home=$(new_home "")
+    if [ "$case_name" = "sh -x" ]; then
+      (umask 022; env -i PATH="$PATH" HOME="$home" CLAUDE_PLUGIN_OPTION_API_KEY="$KEY_A" \
+        "$HOOK_SHELL" -x "$HOOK" >"$WORK/out" 2>"$WORK/err")
+    else
+      (umask 022; env -i PATH="$PATH" HOME="$home" CLAUDE_PLUGIN_OPTION_API_KEY="$KEY_A" SHELLOPTS=xtrace \
+        "$HOOK_SHELL" "$HOOK" >"$WORK/out" 2>"$WORK/err")
+    fi
+    RC=$?
+    if [ "$RC" -ne 0 ]; then fail "$case_name — код выхода $RC"
+    elif [ -s "$WORK/out" ]; then fail "$case_name — хук печатает в stdout"
+    elif grep -q -- "$KEY_A" "$WORK/err"; then fail "$case_name — ключ в трассировке"
+    else expect_key_file "$case_name — ключа в выводе нет, файл записан" "$home" "$KEY_A"
+    fi
+  done
 fi
 
 # --- JSON ---------------------------------------------------------------------------------
 
-# Разбор JSON — jq или python3; без обеих утилит проверка пропускается (код 2).
-if command -v jq >/dev/null 2>&1; then
-  json_valid() { jq empty "$1" >/dev/null 2>&1; }
-elif command -v python3 >/dev/null 2>&1; then
-  json_valid() { python3 -m json.tool "$1" >/dev/null 2>&1; }
-else
-  json_valid() { return 2; }
+# Разбор JSON — jq, а без него python3 (JSON_TOOL=python3 — проверить этот путь при наличии jq).
+# Нет ни того, ни другого — это провал проверки, а не пропуск.
+JSON_TOOL=${JSON_TOOL:-}
+if [ -z "$JSON_TOOL" ]; then
+  if command -v jq >/dev/null 2>&1; then JSON_TOOL=jq
+  elif command -v python3 >/dev/null 2>&1; then JSON_TOOL=python3
+  else JSON_TOOL=none
+  fi
 fi
+
+json_valid() {
+  case $JSON_TOOL in
+    jq) jq empty "$1" >/dev/null 2>&1 ;;
+    python3) python3 -I -m json.tool "$1" >/dev/null 2>&1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# json_get FILE JQ PY — значение поля; в выражении PY разобранный файл называется `d`.
+json_get() {
+  case $JSON_TOOL in
+    jq) jq -r "$2" "$1" 2>/dev/null ;;
+    python3)
+      python3 -I -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))
+v = eval(sys.argv[2])
+print(str(v).lower() if isinstance(v, bool) else v)' "$1" "$3" 2>/dev/null ;;
+  esac
+}
+
+check_value() {
+  local name=$1 file=$2 jq_expr=$3 py_expr=$4 want=$5 got
+  got=$(json_get "$file" "$jq_expr" "$py_expr")
+  if [ "$got" = "$want" ]; then ok "$name"; else fail "$name" "получено: $got"; fi
+}
 
 PLUGIN_JSON="$PLUGIN_ROOT/.claude-plugin/plugin.json"
 HOOKS_JSON="$PLUGIN_ROOT/hooks/hooks.json"
 MARKET_JSON="$REPO_ROOT/.claude-plugin/marketplace.json"
+OWN='[p for p in d["plugins"] if p["name"] == "teztap-question-search"][0]'
 
-for file in "$PLUGIN_JSON" "$HOOKS_JSON" "$MARKET_JSON"; do
-  if [ ! -f "$file" ]; then fail "JSON: нет файла ${file#"$REPO_ROOT"/}"; continue; fi
-  json_valid "$file"
-  case $? in
-    0) ok "JSON: ${file#"$REPO_ROOT"/}" ;;
-    2) printf 'skip JSON: нет jq и python3 (%s)\n' "${file#"$REPO_ROOT"/}" ;;
-    *) fail "JSON: ${file#"$REPO_ROOT"/}" ;;
-  esac
-done
+if [ "$JSON_TOOL" = none ]; then
+  fail "JSON: нет ни jq, ни python3 — файлы и значения не проверены"
+else
+  for file in "$PLUGIN_JSON" "$HOOKS_JSON" "$MARKET_JSON"; do
+    if [ ! -f "$file" ]; then fail "JSON: нет файла ${file#"$REPO_ROOT"/}"; continue; fi
+    if json_valid "$file"; then ok "JSON ($JSON_TOOL): ${file#"$REPO_ROOT"/}"; else fail "JSON: ${file#"$REPO_ROOT"/}"; fi
+  done
 
-# Значения полей — только через jq (python3 для этого не нужен: проверки дублирует
-# `claude plugin validate`).
-if command -v jq >/dev/null 2>&1; then
-  check_value() {
-    local name=$1 file=$2 expr=$3 want=$4 got
-    got=$(jq -r "$expr" "$file" 2>/dev/null)
-    if [ "$got" = "$want" ]; then ok "$name"; else fail "$name" "получено: $got"; fi
-  }
-  check_value "plugin.json: имя" "$PLUGIN_JSON" '.name' "teztap-question-search"
-  check_value "plugin.json: ключ — строка, обязательный, скрытый" "$PLUGIN_JSON" \
-    '.userConfig.api_key | "\(.type) \(.required) \(.sensitive)"' "string true true"
-  check_value "hooks.json: SessionStart запускает save-key.sh" "$HOOKS_JSON" \
-    '[.hooks.SessionStart[].hooks[].command | test("save-key\\.sh")] | any' "true"
-  check_value "marketplace.json: второй плагин" "$MARKET_JSON" \
-    '.plugins[] | select(.name == "teztap-question-search") | .source' "./plugins/question-search"
+  check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
+  check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.1.0"
+  check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
+    '.description | length > 0' 'len(d["description"]) > 0' "true"
+  check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
+    '.userConfig | keys | join(",")' '",".join(sorted(d["userConfig"]))' "api_key"
+  check_value "plugin.json: api_key.type" "$PLUGIN_JSON" \
+    '.userConfig.api_key.type' 'd["userConfig"]["api_key"]["type"]' "string"
+  check_value "plugin.json: api_key.title" "$PLUGIN_JSON" \
+    '.userConfig.api_key.title' 'd["userConfig"]["api_key"]["title"]' "Ключ редактора TEZTAP"
+  check_value "plugin.json: api_key.description не пустое" "$PLUGIN_JSON" \
+    '.userConfig.api_key.description | length > 0' 'len(d["userConfig"]["api_key"]["description"]) > 0' "true"
+  check_value "plugin.json: api_key.required" "$PLUGIN_JSON" \
+    '.userConfig.api_key.required' 'd["userConfig"]["api_key"]["required"]' "true"
+  check_value "plugin.json: api_key.sensitive" "$PLUGIN_JSON" \
+    '.userConfig.api_key.sensitive' 'd["userConfig"]["api_key"]["sensitive"]' "true"
+  check_value "hooks.json: SessionStart запускает save-key.sh через sh" "$HOOKS_JSON" \
+    '.hooks.SessionStart[0].hooks[0].command' 'd["hooks"]["SessionStart"][0]["hooks"][0]["command"]' \
+    'sh "${CLAUDE_PLUGIN_ROOT}/hooks/save-key.sh"'
+  check_value "marketplace.json: source второго плагина" "$MARKET_JSON" \
+    '.plugins[] | select(.name == "teztap-question-search") | .source' "$OWN[\"source\"]" "./plugins/question-search"
+  check_value "marketplace.json: displayName второго плагина" "$MARKET_JSON" \
+    '.plugins[] | select(.name == "teztap-question-search") | .displayName' "$OWN[\"displayName\"]" \
+    "TEZTAP: поиск вопросов"
+  check_value "marketplace.json: первый плагин на месте" "$MARKET_JSON" \
+    '.plugins[0] | "\(.name) \(.source)"' '"%s %s" % (d["plugins"][0]["name"], d["plugins"][0]["source"])' \
+    "teztap-package-check ./"
 fi
 
 printf '\n%d ok, %d failed\n' "$PASSED" "$FAILED"
