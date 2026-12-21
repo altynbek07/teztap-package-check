@@ -105,3 +105,13 @@ Claude покажет находки:
 Правила по типам игр — `rules/*.json` (читаются человеком), проверки — `teztap_check/checks/`, скилл для Claude —
 `skills/check-package/SKILL.md`. Тесты: `python3 -m pytest` (нужны `pytest` и `lxml`); тестовые презентации
 выдуманные, настоящих пакетов в репозитории нет. После правки правил — обновить дату в `VERSION` и `CHANGELOG.md`.
+
+## Второй плагин: «TEZTAP: поиск вопросов»
+
+Отдельный плагин в том же каталоге (`plugins/question-search/`). Пишете Claude «найди вопросы про Новый год» или
+«все вопросы с картинкой из пакета 231» — он ищет в банке TEZTAP и сохраняет таблицу Excel в текущую папку. Нужен
+личный ключ редактора от разработчика. Пока только Mac (Windows — позже).
+
+Установка для Claude: `claude plugin install teztap-question-search@teztap` (каталог `teztap` добавлен как выше).
+Ключ пользователь вводит сам: `/plugin configure teztap-question-search@teztap` в Claude Code, затем перезапуск
+Claude. Ключ не вставлять в чат и не писать в файлы. Проверка хука: `bash plugins/question-search/tests/check.sh`.

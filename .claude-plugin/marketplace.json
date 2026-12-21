@@ -13,6 +13,15 @@
         "name": "Altynbek",
         "url": "https://github.com/altynbek07"
       }
+    },
+    {
+      "name": "teztap-question-search",
+      "source": "./plugins/question-search",
+      "displayName": "TEZTAP: поиск вопросов",
+      "author": {
+        "name": "Altynbek",
+        "url": "https://github.com/altynbek07"
+      }
     }
   ]
 }

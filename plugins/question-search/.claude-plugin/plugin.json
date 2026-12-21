@@ -1,0 +1,31 @@
+{
+  "name": "teztap-question-search",
+  "displayName": "TEZTAP: поиск вопросов",
+  "version": "0.1.0",
+  "description": "Находит вопросы в банке TEZTAP по теме или признакам (картинка, звук, видео, пакет) и отдаёт таблицу Excel с уровнем и пояснением «почему подходит» — для сборки тематического пакета. Нужен личный ключ редактора.",
+  "author": {
+    "name": "Altynbek",
+    "url": "https://github.com/altynbek07"
+  },
+  "repository": "https://github.com/altynbek07/teztap-package-check",
+  "homepage": "https://github.com/altynbek07/teztap-package-check",
+  "keywords": [
+    "teztap",
+    "quiz",
+    "search"
+  ],
+  "network": {
+    "hosts": [
+      "play.teztap.company"
+    ]
+  },
+  "userConfig": {
+    "api_key": {
+      "type": "string",
+      "title": "Ключ редактора TEZTAP",
+      "description": "Личный ключ доступа к банку вопросов. Его выдаёт разработчик TEZTAP; никому его не пересылайте и не вставляйте в чат.",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}
