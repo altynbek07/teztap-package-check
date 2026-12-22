@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
 # Проверка плагина «TEZTAP: поиск вопросов»: хук save-key.sh, JSON-файлы плагина и текст скилла.
-# Запуск: bash plugins/question-search/tests/check.sh — без зависимостей, кроме sh/bash и
-# стандартных утилит; JSON проверяется через jq или python3, если они есть.
-# Хук запускается через `sh`, как в hooks.json; другой оболочкой — HOOK_SHELL=dash bash …/check.sh.
+# Запуск: bash plugins/question-search/tests/check.sh — нужен bash (3.2 и новее) и стандартные утилиты;
+# JSON проверяется через jq или python3, если они есть. Сам хук запускается через `sh`, как в hooks.json;
+# другой оболочкой — HOOK_SHELL=dash bash …/check.sh. Словарь паспортов сверяется с ядром, если задан
+# TEZTAP_CORE_DIR=<папка ядра>.
+if [ -z "${BASH_VERSION-}" ] || case ":${SHELLOPTS-}:" in *:posix:*) true ;; *) false ;; esac; then
+  echo "check.sh: нужен bash — запуск: bash plugins/question-search/tests/check.sh" >&2
+  exit 2
+fi
 set -u
 
 PLUGIN_ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -366,7 +371,9 @@ if [ ! -f "$SKILL_MD" ] || [ ! -f "$EXPR_MD" ]; then
   fail "скилл: нет SKILL.md или expressions.md"
 else
   # Каждая команда curl — в одном безопасном виде: ключ только из файла, без опций, которые печатают
-  # заголовки, адрес — только действие веба (`app/api/editor/[action]`).
+  # заголовки, адрес — только действие веба (`app/api/editor/[action]`). Командой считается любое `curl`,
+  # за которым идёт опция, кавычка, `$` или `@`, — и в начале строки, и посреди фразы; она должна
+  # занимать строку целиком, от `curl` до адреса.
   CURL_PREFIX='curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H '\''Content-Type: application/json'\'' '
   CURL_REST='^-d @"ВРЕМ/[a-z0-9]+\.json" -o "ВРЕМ/[a-z0-9]+\.(json|xlsx)" -w '\''[^'\'']*'\'' "АДРЕС/api/editor/(search|export|packages|topics|scan)"$'
   actions=" "
@@ -374,15 +381,15 @@ else
   curl_bad=0
   while IFS= read -r line; do
     curl_lines=$((curl_lines + 1))
-    line=${line#"${line%%[![:space:]]*}"}
-    rest=${line#"$CURL_PREFIX"}
-    if [ "$rest" != "$line" ] && [[ $rest =~ $CURL_REST ]]; then
+    cmd_line=${line#"${line%%[![:space:]]*}"}
+    rest=${cmd_line#"$CURL_PREFIX"}
+    if [ "$rest" != "$cmd_line" ] && [[ $rest =~ $CURL_REST ]]; then
       actions="$actions${BASH_REMATCH[2]} "
     else
       curl_bad=$((curl_bad + 1))
       fail "скилл: команда curl не в безопасном виде" "$line"
     fi
-  done < <(grep -E '^[[:space:]]*curl -' "$SKILL_MD")
+  done < <(grep -hE "curl[[:space:]]+[-\"'\$@]" "$SKILL_MD" "$EXPR_MD")
   if [ "$curl_lines" -eq 0 ]; then fail "скилл: команд curl не найдено"
   elif [ "$curl_bad" -eq 0 ]; then ok "скилл: команды curl ($curl_lines) — ключ из файла, без лишних опций"
   fi
@@ -397,15 +404,44 @@ else
     if grep -qF "\`$name\`" "$SKILL_MD"; then ok "скилл называет \`$name\`"; else fail "скилл не называет \`$name\`"; fi
   done
 
-  # Категории скилл берёт из словаря (`topics`), своего списка у него нет. Примеры могут назвать одну-две
-  # категории; эти десять в примерах не используются, и любая из них в тексте — признак вставленного списка.
-  found=""
-  for category in "Кино и сериалы" "Мультфильмы и аниме" "Музыка казахстанская" "История Казахстана" \
-    "Еда и напитки" "Традиции и праздники" "Интернет, соцсети, мемы" "Быт и общество" \
-    "Логика и математика" "Природа и животные"; do
-    if grep -qF "$category" "$SKILL_MD" "$EXPR_MD"; then found="$found «${category}»"; fi
-  done
-  if [ -z "$found" ]; then ok "скилл: своего списка категорий нет"; else fail "скилл: в тексте категории из словаря" "$found"; fi
+  # Категории и приёмы скилл берёт из словаря (`topics`), своего списка у него нет: из каждого списка в
+  # тексте скилла — не больше двух значений, как примеры. Значение считается названным, если оно в кавычках
+  # ("…", «…», `…`) или, если в нём несколько слов, встречается где угодно; одно слово без кавычек — обычная
+  # речь («порядок», «перевод»).
+  dictionary_check() { # $1 — файл словаря, $2 — что в нём
+    local value found="" total=0 named=0
+    while IFS= read -r value; do
+      total=$((total + 1))
+      if grep -qF -e "\"${value}\"" -e "«${value}»" -e "\`${value}\`" "$SKILL_MD" "$EXPR_MD" ||
+        { case $value in *" "*) true ;; *) false ;; esac && grep -qF -e "$value" "$SKILL_MD" "$EXPR_MD"; }; then
+        named=$((named + 1))
+        found="$found «${value}»"
+      fi
+    done < <(grep -v -e '^#' -e '^$' "$1")
+    if [ "$total" -eq 0 ]; then
+      fail "скилл: словарь пуст" "$1"
+    elif [ "$named" -le 2 ]; then
+      ok "скилл: своего списка нет — $2 из словаря названо $named из $total"
+    else
+      fail "скилл: в тексте $named из $total ($2) — похоже на вставленный список" "$found"
+    fi
+  }
+  dictionary_check "$PLUGIN_ROOT/tests/categories.txt" "категорий"
+  dictionary_check "$PLUGIN_ROOT/tests/devices.txt" "приёмов"
+
+  # Словарь тестов совпадает с ядром (если ядро рядом): CATEGORIES и DEVICES из passport_schema.py.
+  if [ -n "${TEZTAP_CORE_DIR-}" ]; then
+    schema="$TEZTAP_CORE_DIR/src/teztap_core/services/editor/passport_schema.py"
+    for pair in "CATEGORIES categories" "DEVICES devices"; do
+      set -- $pair
+      core_values=$(sed -n "/^$1 = (/,/^)/p" "$schema" 2>/dev/null | sed -n 's/^    "\(.*\)",$/\1/p')
+      if [ -n "$core_values" ] && [ "$core_values" = "$(grep -v -e '^#' -e '^$' "$PLUGIN_ROOT/tests/$2.txt")" ]; then
+        ok "словарь тестов $2.txt совпадает с ядром"
+      else
+        fail "словарь тестов $2.txt не совпадает с $1 ядра" "$schema"
+      fi
+    done
+  fi
 fi
 
 printf '\n%d ok, %d failed\n' "$PASSED" "$FAILED"
