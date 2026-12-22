@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Проверка плагина «TEZTAP: поиск вопросов»: хук save-key.sh и JSON-файлы плагина.
+# Проверка плагина «TEZTAP: поиск вопросов»: хук save-key.sh, JSON-файлы плагина и текст скилла.
 # Запуск: bash plugins/question-search/tests/check.sh — без зависимостей, кроме sh/bash и
 # стандартных утилит; JSON проверяется через jq или python3, если они есть.
 # Хук запускается через `sh`, как в hooks.json; другой оболочкой — HOOK_SHELL=dash bash …/check.sh.
@@ -329,7 +329,7 @@ else
 
   check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
   check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
-  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.1.0"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.2.0"
   check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
     '.description | length > 0' 'len(d["description"]) > 0' "true"
   check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
@@ -355,6 +355,57 @@ else
   check_value "marketplace.json: первый плагин на месте" "$MARKET_JSON" \
     '.plugins[0] | "\(.name) \(.source)"' '"%s %s" % (d["plugins"][0]["name"], d["plugins"][0]["source"])' \
     "teztap-package-check ./"
+fi
+
+# --- скилл --------------------------------------------------------------------------------
+
+SKILL_MD="$PLUGIN_ROOT/skills/find-questions/SKILL.md"
+EXPR_MD="$PLUGIN_ROOT/skills/find-questions/expressions.md"
+
+if [ ! -f "$SKILL_MD" ] || [ ! -f "$EXPR_MD" ]; then
+  fail "скилл: нет SKILL.md или expressions.md"
+else
+  # Каждая команда curl — в одном безопасном виде: ключ только из файла, без опций, которые печатают
+  # заголовки, адрес — только действие веба (`app/api/editor/[action]`).
+  CURL_PREFIX='curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H '\''Content-Type: application/json'\'' '
+  CURL_REST='^-d @"ВРЕМ/[a-z0-9]+\.json" -o "ВРЕМ/[a-z0-9]+\.(json|xlsx)" -w '\''[^'\'']*'\'' "АДРЕС/api/editor/(search|export|packages|topics|scan)"$'
+  actions=" "
+  curl_lines=0
+  curl_bad=0
+  while IFS= read -r line; do
+    curl_lines=$((curl_lines + 1))
+    line=${line#"${line%%[![:space:]]*}"}
+    rest=${line#"$CURL_PREFIX"}
+    if [ "$rest" != "$line" ] && [[ $rest =~ $CURL_REST ]]; then
+      actions="$actions${BASH_REMATCH[2]} "
+    else
+      curl_bad=$((curl_bad + 1))
+      fail "скилл: команда curl не в безопасном виде" "$line"
+    fi
+  done < <(grep -E '^[[:space:]]*curl -' "$SKILL_MD")
+  if [ "$curl_lines" -eq 0 ]; then fail "скилл: команд curl не найдено"
+  elif [ "$curl_bad" -eq 0 ]; then ok "скилл: команды curl ($curl_lines) — ключ из файла, без лишних опций"
+  fi
+  for action in search export packages topics scan; do
+    case $actions in
+      *" $action "*) ok "скилл: есть команда $action" ;;
+      *) fail "скилл: нет команды curl для $action" ;;
+    esac
+  done
+
+  for name in topics scan tours categories devices packages; do
+    if grep -qF "\`$name\`" "$SKILL_MD"; then ok "скилл называет \`$name\`"; else fail "скилл не называет \`$name\`"; fi
+  done
+
+  # Категории скилл берёт из словаря (`topics`), своего списка у него нет. Примеры могут назвать одну-две
+  # категории; эти десять в примерах не используются, и любая из них в тексте — признак вставленного списка.
+  found=""
+  for category in "Кино и сериалы" "Мультфильмы и аниме" "Музыка казахстанская" "История Казахстана" \
+    "Еда и напитки" "Традиции и праздники" "Интернет, соцсети, мемы" "Быт и общество" \
+    "Логика и математика" "Природа и животные"; do
+    if grep -qF "$category" "$SKILL_MD" "$EXPR_MD"; then found="$found «${category}»"; fi
+  done
+  if [ -z "$found" ]; then ok "скилл: своего списка категорий нет"; else fail "скилл: в тексте категории из словаря" "$found"; fi
 fi
 
 printf '\n%d ok, %d failed\n' "$PASSED" "$FAILED"
