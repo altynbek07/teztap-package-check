@@ -372,8 +372,9 @@ if [ ! -f "$SKILL_MD" ] || [ ! -f "$EXPR_MD" ]; then
 else
   # Каждая команда curl — в одном безопасном виде: ключ только из файла, без опций, которые печатают
   # заголовки, адрес — только действие веба (`app/api/editor/[action]`). Командой считается любое `curl`,
-  # за которым идёт опция, кавычка, `$` или `@`, — и в начале строки, и посреди фразы; она должна
-  # занимать строку целиком, от `curl` до адреса.
+  # за которым идёт не русское слово, тире или знак препинания (то есть опция, кавычка, `$`, `@`, адрес,
+  # латиница, цифра, АДРЕС или ВРЕМ), — и в начале строки, и посреди фразы; она должна занимать строку
+  # целиком, от `curl` до адреса. Русская речь вокруг слова curl («передать его curl как…») — не команда.
   CURL_PREFIX='curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H '\''Content-Type: application/json'\'' '
   CURL_REST='^-d @"ВРЕМ/[a-z0-9]+\.json" -o "ВРЕМ/[a-z0-9]+\.(json|xlsx)" -w '\''[^'\'']*'\'' "АДРЕС/api/editor/(search|export|packages|topics|scan)"$'
   actions=" "
@@ -389,7 +390,7 @@ else
       curl_bad=$((curl_bad + 1))
       fail "скилл: команда curl не в безопасном виде" "$line"
     fi
-  done < <(grep -hE "curl[[:space:]]+[-\"'\$@]" "$SKILL_MD" "$EXPR_MD")
+  done < <(grep -hE "curl([[:space:]]+([-\"'\$@/\\{A-Za-z0-9]|АДРЕС|ВРЕМ)|[-\"'\$@/=])" "$SKILL_MD" "$EXPR_MD")
   if [ "$curl_lines" -eq 0 ]; then fail "скилл: команд curl не найдено"
   elif [ "$curl_bad" -eq 0 ]; then ok "скилл: команды curl ($curl_lines) — ключ из файла, без лишних опций"
   fi
@@ -407,8 +408,9 @@ else
   # Категории и приёмы скилл берёт из словаря (`topics`), своего списка у него нет: из каждого списка в
   # тексте скилла — не больше двух значений, как примеры. Значение считается названным, если оно в кавычках
   # ("…", «…», `…`) или, если в нём несколько слов, встречается где угодно; одно слово без кавычек — обычная
-  # речь («порядок», «перевод»).
-  dictionary_check() { # $1 — файл словаря, $2 — что в нём
+  # речь («порядок», «перевод»). Размер словарей закреплён (как в ядре: 35 категорий, 14 приёмов): файл не
+  # обрежется и не опустеет незаметно; изменился словарь в ядре — обнови файл и число здесь.
+  dictionary_check() { # $1 — файл словаря, $2 — что в нём, $3 — сколько значений должно быть
     local value found="" total=0 named=0
     while IFS= read -r value; do
       total=$((total + 1))
@@ -418,16 +420,19 @@ else
         found="$found «${value}»"
       fi
     done < <(grep -v -e '^#' -e '^$' "$1")
-    if [ "$total" -eq 0 ]; then
-      fail "скилл: словарь пуст" "$1"
-    elif [ "$named" -le 2 ]; then
+    if [ "$total" -ne "$3" ]; then
+      fail "словарь тестов: значений $total, а должно быть $3" "$1"
+    else
+      ok "словарь тестов: $total $2"
+    fi
+    if [ "$named" -le 2 ]; then
       ok "скилл: своего списка нет — $2 из словаря названо $named из $total"
     else
       fail "скилл: в тексте $named из $total ($2) — похоже на вставленный список" "$found"
     fi
   }
-  dictionary_check "$PLUGIN_ROOT/tests/categories.txt" "категорий"
-  dictionary_check "$PLUGIN_ROOT/tests/devices.txt" "приёмов"
+  dictionary_check "$PLUGIN_ROOT/tests/categories.txt" "категорий" 35
+  dictionary_check "$PLUGIN_ROOT/tests/devices.txt" "приёмов" 14
 
   # Словарь тестов совпадает с ядром (если ядро рядом): CATEGORIES и DEVICES из passport_schema.py.
   if [ -n "${TEZTAP_CORE_DIR-}" ]; then
