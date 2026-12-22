@@ -372,7 +372,7 @@ if [ ! -f "$SKILL_MD" ] || [ ! -f "$EXPR_MD" ]; then
 else
   # Каждая команда curl — в одном безопасном виде: ключ только из файла, без опций, которые печатают
   # заголовки, адрес — только действие веба (`app/api/editor/[action]`). Командой считается любое `curl`,
-  # за которым идёт не русское слово, тире или знак препинания (то есть опция, кавычка, `$`, `@`, адрес,
+  # за которым идёт не русское слово, тире или знак препинания (то есть опция, кавычка, `$`, `@`, `<`, адрес,
   # латиница, цифра, АДРЕС или ВРЕМ), — и в начале строки, и посреди фразы; она должна занимать строку
   # целиком, от `curl` до адреса. Русская речь вокруг слова curl («передать его curl как…») — не команда.
   CURL_PREFIX='curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H '\''Content-Type: application/json'\'' '
@@ -390,7 +390,7 @@ else
       curl_bad=$((curl_bad + 1))
       fail "скилл: команда curl не в безопасном виде" "$line"
     fi
-  done < <(grep -hE "curl([[:space:]]+([-\"'\$@/\\{A-Za-z0-9]|АДРЕС|ВРЕМ)|[-\"'\$@/=])" "$SKILL_MD" "$EXPR_MD")
+  done < <(grep -hE "curl([[:space:]]+([-\"'\$@/\\{<A-Za-z0-9]|АДРЕС|ВРЕМ)|[-\"'\$@/=<])" "$SKILL_MD" "$EXPR_MD")
   if [ "$curl_lines" -eq 0 ]; then fail "скилл: команд curl не найдено"
   elif [ "$curl_bad" -eq 0 ]; then ok "скилл: команды curl ($curl_lines) — ключ из файла, без лишних опций"
   fi
@@ -433,6 +433,140 @@ else
   }
   dictionary_check "$PLUGIN_ROOT/tests/categories.txt" "категорий" 35
   dictionary_check "$PLUGIN_ROOT/tests/devices.txt" "приёмов" 14
+
+  # Готовые команды скилла (сводка, «Дальше», строка порции и счёт полного просмотра) — берутся из
+  # SKILL.md как есть, ВРЕМ заменяется папкой теста, и прогоняются на образцах ответов (поля — как у
+  # Editor*Out в ядре: schemas.py).
+  skill_command() { # $1 — начало строки команды в SKILL.md; печатает её с ВРЕМ → $T
+    local line
+    line=$(grep -m1 -F -e "$1" "$SKILL_MD")
+    line=${line#"${line%%[![:space:]]*}"}
+    line=${line#\`}
+    line=${line%.}
+    line=${line%\`}
+    printf '%s' "${line//ВРЕМ/$T}"
+  }
+  has_line() { # $1 — файл, $2 — строка целиком
+    if grep -qxF -e "$2" "$1"; then ok "$3"; else fail "$3" "нет строки: $2"; fi
+  }
+  if ! command -v jq >/dev/null 2>&1; then
+    fail "команды скилла: нет jq — проверить нечем"
+  else
+    T="$WORK/skill"
+    mkdir -p "$T"
+    PASSPORT='{"gist":"Вопрос о Железном человеке","picture":"Кадр: актёр в костюме Железного человека","categories":["Комиксы и супергерои"],"themes":["кино"],"devices":["игра слов"],"links":[{"name":"Темір адам","aliases":["Iron Man"],"role":"answer","source":"stated","about":"","url":"","quote":""},{"name":"Marvel","aliases":[],"role":"subject","source":"inferred","about":"Темір адам","url":"","quote":""}],"stale":false}'
+    STALE='{"gist":"","picture":"","categories":[],"themes":[],"devices":[],"links":[],"stale":true}'
+    Q11='{"id":11,"text":"Кім бұл?","answer":"Темір адам","explanation":"Marvel кейіпкері","options":[{"text":"Темір адам","correct":true,"pair":null},{"text":"Бэтмен","correct":false,"pair":null}],"form":"choice","media":["picture"],"placements":["№170 Жаңа жыл, 3-тур"],"passport":'"$PASSPORT"',"tour_theme":"Кино","url":"u"'
+    Q12='{"id":12,"text":"Сәйкестендір","answer":"","explanation":"","options":[{"text":"А","correct":true,"pair":"1"}],"form":"matching","media":[],"placements":[],"passport":'"$STALE"',"tour_theme":"","url":"u"'
+    Q13='{"id":13,"text":"Сұрақ","answer":"Жауап","explanation":"","options":[],"form":"choice","media":[],"placements":[],"passport":null,"tour_theme":"","url":"u"'
+    printf '{"items":[%s,"matched":[{"field":"tour","fragment":"Кино"},{"field":"passport","fragment":"…Железного человека…"}]},%s,"matched":[]},%s,"matched":[]}],"total":45,"next_cursor":13,"quota_left":9000}' \
+      "$Q11" "$Q12" "$Q13" > "$T/r1p1.json"
+    printf '{"items":[%s},%s},%s}],"total":3043,"next_cursor":13,"last":false,"quota_left":8000}' "$Q11" "$Q12" "$Q13" > "$T/sr1.json"
+
+    summary=$(skill_command "jq -r --argjson a 0 --argjson b 20 ")
+    if [ -z "$summary" ]; then
+      fail "сводка: команды нет в SKILL.md"
+    else
+      ( eval "$summary" ) 2>"$T/err"
+      S="$T/r1p1.txt"
+      has_line "$S" "всего 45 · на странице 3 · next_cursor 13 · quota_left 9000" "сводка: строка страницы"
+      has_line "$S" "[1] #11 · choice · picture · №170 Жаңа жыл, 3-тур · тур «Кино»" "сводка: вопрос, места, тур"
+      has_line "$S" "П: Marvel кейіпкері" "сводка: пояснение"
+      has_line "$S" "верный: Темір адам" "сводка: верный вариант"
+      has_line "$S" "неверный: Бэтмен" "сводка: неверный вариант"
+      has_line "$S" "совпало passport: …Железного человека…" "сводка: matched"
+      has_line "$S" "картинка: Кадр: актёр в костюме Железного человека" "сводка: описание картинки"
+      has_line "$S" "темы: кино | категории: Комиксы и супергерои | приёмы: игра слов" "сводка: темы, категории, приёмы"
+      has_line "$S" "связь: Marvel [subject/inferred] — Темір адам" "сводка: связь с ролью и источником"
+      has_line "$S" "верный: А = 1" "сводка: пара сопоставления"
+      has_line "$S" "описание устарело" "сводка: устаревшее описание"
+      has_line "$S" "[3] #13 · choice · без медиа · " "сводка: вопрос без вариантов и медиа"
+      if [ "$(sed -n '/^\[3\] #13/,$p' "$S")" = "$(printf '[3] #13 · choice · без медиа · \nВ: Сұрақ\nО: Жауап\nописания нет')" ]; then
+        ok "сводка: вопрос без вариантов и описания — только текст, ответ и «описания нет»"
+      else
+        fail "сводка: вопрос без вариантов и описания" "$(sed -n '/^\[3\] #13/,$p' "$S")"
+      fi
+      part=${summary//--argjson a 0 --argjson b 20/--argjson a 1 --argjson b 2}
+      ( eval "${part//r1p1/sr1}" )
+      if grep -qxF "всего 3043 · на странице 3 · next_cursor 13 · last false · quota_left 8000" "$T/sr1.txt" &&
+        grep -q '^\[2\] #12 ' "$T/sr1.txt" && ! grep -q '^\[1\]\|^\[3\]' "$T/sr1.txt"; then
+        ok "сводка: часть порции полного просмотра — только её вопросы и last"
+      else
+        fail "сводка: часть порции полного просмотра" "$(head -3 "$T/sr1.txt")"
+      fi
+    fi
+
+    # «Дальше»: тело следующей страницы или СТОП. Ответ — id с $2 до $3 - 1, total $4, next_cursor $5, quota_left $6.
+    page() { jq -n --argjson a "$2" --argjson z "$3" --argjson t "$4" --argjson c "$5" --argjson l "$6" \
+      '{items: [range($a; $z) | {id: .}], total: $t, next_cursor: $c, quota_left: $l}' > "$T/g/$1"; }
+    next_page() { # $1 — «q=1; p=2»; печатает вывод команды
+      local cmd
+      cmd=$(skill_command 'q=1; p=2; f="ВРЕМ"; jq -n ')
+      cmd=${cmd//$T/$T/g}
+      ( eval "$1;${cmd#q=1; p=2;}" ) 2>&1
+    }
+    if [ -z "$(skill_command 'q=1; p=2; f="ВРЕМ"; jq -n ')" ]; then
+      fail "«Дальше»: команды нет в SKILL.md"
+    else
+      mkdir -p "$T/g"
+      printf '{"expr": ["p:Marvel"], "limit": 20}' > "$T/g/q1p1.json"
+      page r1p1.json 1 21 45 20 9000
+      out=$(next_page "q=1; p=2")
+      if [ "$(jq -c . "$T/g/q1p2.json" 2>/dev/null)" = '{"expr":["p:Marvel"],"limit":20,"cursor":20}' ]; then
+        ok "«Дальше»: тело следующей страницы с cursor"
+      else
+        fail "«Дальше»: тело следующей страницы" "$out"
+      fi
+      page r2p1.json 1000 1290 290 null 8000
+      rm -f "$T/g/q1p2.json"
+      out=$(next_page "q=1; p=2")
+      case $out in *"больше 300"*) [ ! -e "$T/g/q1p2.json" ] && ok "«Дальше»: больше 300 — СТОП, тела нет" ||
+        fail "«Дальше»: больше 300 — тело всё же есть" ;; *) fail "«Дальше»: больше 300 не остановило" "$out" ;; esac
+      rm -f "$T/g/r2p1.json"
+      page r1p2.json 21 41 45 40 30
+      out=$(next_page "q=1; p=3")
+      case $out in *"предела не хватит"*) [ ! -e "$T/g/q1p3.json" ] && ok "«Дальше»: мало предела — СТОП" ||
+        fail "«Дальше»: мало предела — тело всё же есть" ;; *) fail "«Дальше»: мало предела не остановило" "$out" ;; esac
+      page r1p2.json 21 41 45 40 9000
+      page r1p3.json 41 46 45 null 8900
+      out=$(next_page "q=1; p=4")
+      case $out in *"страниц больше нет"*) [ ! -e "$T/g/q1p4.json" ] && ok "«Дальше»: последняя страница — СТОП" ||
+        fail "«Дальше»: после последней страницы тело есть" ;; *) fail "«Дальше»: последняя страница" "$out" ;; esac
+      rm -f "$T/g/r1p3.json"
+      printf '{"detail": "ошибка"}' > "$T/g/r3p1.json"
+      page r10p1.json 500 520 400 520 9000
+      out=$(next_page "q=1; p=3")
+      if [ "$(jq -c .cursor "$T/g/q1p3.json" 2>/dev/null)" = 40 ]; then
+        ok "«Дальше»: чужие запросы (r10…) и ответы с ошибкой не путают"
+      else
+        fail "«Дальше»: чужие запросы и ответы с ошибкой" "$out"
+      fi
+    fi
+
+    # Полный просмотр: строка порции и счёт по scan.log.
+    line_cmd=$(skill_command 'n=1; f="ВРЕМ"; jq -r --arg n ')
+    count_cmd=$(skill_command "awk '\$1==\"читал\"")
+    if [ -z "$line_cmd" ] || [ -z "$count_cmd" ]; then
+      fail "полный просмотр: нет команды строки порции или счёта"
+    else
+      printf '{"id": 11, "level": "связано", "reason": "x"}\n{"id": 13, "level": "связано", "reason": "y"}' > "$T/rows-1.txt"
+      ( eval "$line_cmd" )
+      if [ "$(cat "$T/scan.log")" = "порция 1 пришло 3 отобрано 2 total 3043 next_cursor 13 last false quota_left 8000" ]; then
+        ok "полный просмотр: строка порции"
+      else
+        fail "полный просмотр: строка порции" "$(cat "$T/scan.log")"
+      fi
+      printf '%s\n' 'читал 1 1 2' 'читал 2 1 3' 'порция 2 пришло 3 отобрано 0 total 3043 next_cursor 20 last false quota_left 7000' \
+        'порция 2 пришло 3 отобрано 0 total 3043 next_cursor 20 last false quota_left 7000' 'читал 3 1 5' >> "$T/scan.log"
+      expected=$(printf '%s\n' 'не дочитана порция 1: номера 3-3' 'закрыто порций 2, пришло 6, прочитано 5, отобрано 2' \
+        'последняя закрытая порция 2: total 3043 next_cursor 20 last false quota_left 7000')
+      if [ "$(eval "$count_cmd" | sort)" = "$(printf '%s\n' "$expected" | sort)" ]; then
+        ok "полный просмотр: счёт — закрытые порции, недочитанные номера, повтор строки порции"
+      else
+        fail "полный просмотр: счёт" "$(eval "$count_cmd")"
+      fi
+    fi
+  fi
 
   # Словарь тестов совпадает с ядром (если ядро рядом): CATEGORIES и DEVICES из passport_schema.py.
   if [ -n "${TEZTAP_CORE_DIR-}" ]; then
