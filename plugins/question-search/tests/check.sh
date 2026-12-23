@@ -41,8 +41,9 @@ case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;; *) WINDOWS=0 ;; esa
 if [ "$(mode "$WORK/probe")" = 600 ]; then HAVE_MODES=1; else HAVE_MODES=0; fi
 mkdir "$WORK/probe-dir"
 if ln -s "$WORK/probe-dir" "$WORK/probe-link" 2>/dev/null && [ -L "$WORK/probe-link" ]; then HAVE_LINKS=1; else HAVE_LINKS=0; fi
-if [ "$WINDOWS" = 0 ] && [ "$HAVE_MODES$HAVE_LINKS" != 11 ]; then
-  fail "файловая система: нет прав 600 или символических ссылок (права=$HAVE_MODES, ссылки=$HAVE_LINKS)"
+if [ "$(PROBE=$'a\rb' sh -c 'printf %s "${#PROBE}"')" = 3 ]; then KEEPS_CR=1; else KEEPS_CR=0; fi
+if [ "$WINDOWS" = 0 ] && [ "$HAVE_MODES$HAVE_LINKS$KEEPS_CR" != 111 ]; then
+  fail "файловая система: нет прав 600 или символических ссылок (права=$HAVE_MODES, ссылки=$HAVE_LINKS, возврат каретки=$KEEPS_CR)"
 fi
 
 # Новый временный HOME; $1 — необязательный суффикс имени (для пробела в пути).
@@ -168,9 +169,9 @@ else
   for i in "${!bad_keys[@]}"; do
     home=$(home_with_key "")
     before=$(snapshot "$home/.teztap/question-search.header")
-    # Git Bash на Windows сам убирает возврат каретки из переменной окружения: ключ приходит хуку уже верным.
-    if [ "$WINDOWS" = 1 ] && case ${bad_keys[$i]} in *$'\r'*) true ;; *) false ;; esac; then
-      skip "неверный вид #$i — возврат каретки в ключе (Windows убирает его сам)"; continue
+    # Git Bash на Windows теряет возврат каретки в переменной окружения: ключ приходит хуку уже верным.
+    if [ "$i" = 4 ] && [ "$KEEPS_CR" = 0 ]; then
+      skip "неверный вид #$i — возврат каретки в ключе (оболочка убирает его сама)"; continue
     fi
     run_hook "$home" "${bad_keys[$i]}"
     expect_quiet "неверный вид #$i — тихо" && expect_unchanged "неверный вид #$i — файл не тронут" "$home" "$before"
