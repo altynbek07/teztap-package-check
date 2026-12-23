@@ -297,29 +297,45 @@ def fix_repeat(deck: Deck, r: int, q: int, slide: int) -> str:
     return f"повтор {r}-го раунда — слайд {slide}: поставлен вопрос {q} (текст со слайда {source})."
 
 
+BY_HAND = "поправьте вручную"
+
+
+def _put_blank(root, b) -> bool:
+    """Поставить пропуск b.want в надпись слайда с текстом b.text. Меняется одна фигура — та, чей текст целиком
+    совпадает с надписью вопроса, и в ней один абзац с пропуском без переноса строки (a:br сдвигает места кусков).
+    Что-то не так — False: слайд не трогаем."""
+    changed = False
+    for shape in root.iter(f"{P}sp"):
+        pars = list(shape.iter(f"{A}p"))
+        whole = " ".join(" ".join(blanks.line(par) for par in pars).split())
+        if not blanks.has_blank(whole) or not blanks._same(whole, b.text):
+            continue
+        holed = [par for par in pars if "_" in blanks.line(par)]
+        nodes = list(holed[0].iter(f"{A}t")) if len(holed) == 1 else []
+        text = "".join(node.text or "" for node in nodes)
+        if not nodes or text != blanks.line(holed[0]) or blanks.groups(text) != blanks.groups(b.text):
+            return False
+        runs = list(blanks.RUN.finditer(text))
+        replace_span(nodes, runs[0].start(), runs[-1].end(), b.want)
+        changed = True
+    return changed
+
+
 def fix_blanks(deck: Deck, pptx: Path, docx: "Path | None", skip: frozenset = frozenset()) -> list[str]:
     """Черточки пропуска — по ответу: под каждое слово своя группа, в ней столько «_», сколько букв (знаки между
-    словами — как в ответе). Меняется надпись вопроса, та же надпись в повторе и на слайде ответа."""
+    словами — как в ответе). Меняется надпись вопроса, та же надпись в повторе и на слайде ответа. Пропуски
+    берутся из исходного файла, поэтому в apply эта починка идёт первой."""
     with load(pptx, docx) as pkg:
         found = [b for _, _, b in blanks.wrong(pkg) if b.want and not skip & set(b.slides)]
     fixed, order = [], deck.slide_order()
     for b in found:
         for n in b.slides:
-            root, changed = etree.fromstring(deck.text(order[n - 1]).encode()), False
-            for par in root.iter(f"{A}p"):
-                nodes = list(par.iter(f"{A}t"))
-                text = "".join(x.text or "" for x in nodes)
-                # только абзац этой надписи: тот же пропуск и те же слова вокруг; перенос строки внутри пропуска
-                # (a:br) сдвигает места кусков — такой абзац не трогаем
-                if (not blanks.has_blank(text) or blanks.groups(text) != blanks.groups(b.text)
-                        or text != blanks.line(par) or not blanks.part_of(text, b.text)):
-                    continue
-                runs = list(blanks.RUN.finditer(text))
-                replace_span(nodes, runs[0].start(), runs[-1].end(), b.want)
-                changed = True
-            if changed:
+            root = etree.fromstring(deck.text(order[n - 1]).encode())
+            if _put_blank(root, b):
                 deck.write(order[n - 1], _dump(root))
                 fixed.append(f"слайд {n}: «{b.want}» по ответу «{b.answer}»")
+            else:
+                fixed.append(f"слайд {n}: пропуск разбит на строки или абзацы — {BY_HAND}: «{b.want}»")
     return fixed
 
 
@@ -346,7 +362,8 @@ def apply(pptx: Path, only: set, repeats: "list[tuple[int, int, int]]" = (),
     """Сделать починки из only и переносы вопросов в повтор (раунд, вопрос, слайд повтора) в одной копии.
     skip — {починка: слайды, которые редактор подтвердил «так задумано»}: их не трогать. docx — файл ответов:
     по нему починка blanks берёт ответ.
-    Возвращает путь копии и что сделано; чинить нечего — (None, [])."""
+    Возвращает путь копии и что сделано; чинить нечего — (None, []), а если всё осталось на ручную правку —
+    (None, что поправить вручную)."""
     unknown = set(only) - set(FIXES)
     if unknown:
         raise ValueError(f"нет такой починки: {', '.join(sorted(unknown))}; есть: {', '.join(FIXES)}")
@@ -354,11 +371,15 @@ def apply(pptx: Path, only: set, repeats: "list[tuple[int, int, int]]" = (),
               "blanks": lambda deck, skip: fix_blanks(deck, pptx, docx, skip)}
     skip = skip or {}
     with Deck(pptx) as deck:
-        done = [fix_repeat(deck, *item) for item in repeats]
-        done += [f"{TITLES[name]} — {line}" for name in FIXES if name in only
+        names = sorted((name for name in FIXES if name in only), key=lambda name: name != "blanks")
+        first, rest = names[:1] if "blanks" in only else [], names[1:] if "blanks" in only else names
+        done = [f"{TITLES[name]} — {line}" for name in first
+                for line in fixers[name](deck, frozenset(skip.get(name, ())))]
+        done += [fix_repeat(deck, *item) for item in repeats]
+        done += [f"{TITLES[name]} — {line}" for name in rest
                  for line in fixers[name](deck, frozenset(skip.get(name, ())))]
-        if not done:
-            return None, []
+        if all(BY_HAND in line for line in done):          # в файле ничего не поменялось — копия не нужна
+            return None, done
         target = deck.save(fixed_path(pptx))
     with Deck(target) as saved:
         broken = saved.broken_parts()

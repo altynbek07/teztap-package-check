@@ -10,7 +10,7 @@ import unicodedata
 
 from lxml import etree
 
-from ..answers import read_docx
+from ..answers import CHOICE, read_docx
 from ..finding import Finding
 from ..reading import A, LABEL, P
 
@@ -46,25 +46,64 @@ def has_blank(text: str) -> bool:
     return max(groups(text), default=0) >= 2
 
 
+DASH = re.compile(r"\s[–—-]\s")       # тире между ответом и припиской: «Шыдаймын – Қайрат Нұртас»
+
+
 def variants(answer: str) -> list:
-    """Как может быть записан ответ: без пояснения в скобках, каждая часть через «/», без номера строки в начале.
-    «Президент (Қасым-Жомарт Тоқаев)» → «Президент»; «Бас қару / басқару» → оба и строка целиком."""
+    """Как может быть записан ответ: без пояснения в скобках, каждая часть через «/», без номера строки («7.»)
+    в начале, без приписки после тире. «Президент (Қасым-Жомарт Тоқаев)» → «Президент»; «Бас қару / басқару» →
+    оба и строка целиком; «Шыдаймын – Қайрат Нұртас» → строка целиком и «Шыдаймын»."""
     main = re.sub(r"\([^()]*\)", " ", _nfc(answer))
     parts = main.split("/")
     out = []
     for part in parts + ([main] if len(parts) > 1 else []):
-        part = " ".join(part.split())
-        for text in (part, re.sub(r"^\d+[.)]?\s+", "", part)):
+        part = re.sub(r"^\d+[.)]\s+", "", " ".join(part.split()))
+        for text in (part, DASH.split(part)[0]):
             if WORD.search(text) and text not in out:
                 out.append(text)
     return out
 
 
-def fits(blank: list, answer: str) -> bool:
-    """Группы совпадают со словами ответа; ответ может стоять в пропуске несколько раз подряд (TT_241 IV-6:
-    одно слово «Сүйем» в двух местах текста; TT_257 III-3: «____ мен _____» дважды)."""
-    want = [len(word) for word in WORD.findall(answer)]
+def single(answer: str) -> bool:
+    """Ответ записан одним способом: без вариантов через «/» и без приписки через тире."""
+    return len(variants(answer)) == 1
+
+
+def _repeats(blank: list, want: list) -> bool:
     return bool(want) and len(blank) % len(want) == 0 and blank == want * (len(blank) // len(want))
+
+
+def _cut(want: list, flat: str, near: list, glued: bool, end: bool) -> list:
+    """Убрать из длин слов ответа буквы, которые уже написаны рядом с пропуском: near — слова вопроса с этой
+    стороны (ближнее к пропуску — у края), glued — ближнее слово стоит вплотную, тогда оно может быть частью слова."""
+    for count in range(min(len(near), 4), 0, -1):
+        piece = "".join(near[:count] if end else near[-count:]).lower()
+        if len(piece) >= len(flat) or not (flat.endswith(piece) if end else flat.startswith(piece)):
+            continue
+        rest, left = list(want[::-1] if end else want), len(piece)
+        while left >= rest[0]:
+            left -= rest.pop(0)
+        if left and not glued:
+            continue                                   # отрезало бы часть слова, а слово рядом — отдельное
+        rest[0] -= left
+        return rest[::-1] if end else rest
+    return want
+
+
+def fits(blank: list, answer: str, before: str = "", after: str = "") -> bool:
+    """Группы совпадают со словами ответа; ответ может стоять в пропуске несколько раз подряд (TT_241 IV-6:
+    одно слово «Сүйем» в двух местах текста; TT_257 III-3: «____ мен _____» дважды).
+    before и after — текст вопроса вокруг пропуска: буквы вплотную к пропуску («Ш_______», «_______дың») и слова
+    ответа, уже написанные рядом («________ деп» при ответе «Шыдаймын деп»), в черточки не входят."""
+    words = WORD.findall(answer)
+    want = [len(word) for word in words]
+    if _repeats(blank, want):
+        return True
+    flat = "".join(words).lower()
+    want = _cut(want, flat, WORD.findall(before), bool(re.search(r"[^\W_]$", before)), end=False)
+    flat = flat[len(flat) - sum(want):]
+    want = _cut(want, flat, WORD.findall(after), bool(re.match(r"[^\W_]", after)), end=True)
+    return _repeats(blank, want)
 
 
 def pattern(answer: str) -> str:
@@ -75,6 +114,7 @@ def pattern(answer: str) -> str:
 
 
 PIECE = re.compile(r"(_+)|([^\W_]+)|(\W+)")
+GLUED = 3          # больше групп вплотную к буквам — образец не строим: перебор вариантов слишком долгий
 FULL_WORDS = 2     # столько слов вопроса должно стоять в образце: голый пропуск совпал бы с любым текстом
 
 
@@ -83,6 +123,8 @@ def _template(text: str) -> "re.Pattern | None":
     не важен), где в вопросе пробел или знак — там пробелы или знаки. Разделители обязательны, поэтому перебора
     нет: образец либо ложится на текст сразу, либо нет. Слов вопроса меньше FULL_WORDS — образца нет."""
     out, words = "", 0
+    if len(re.findall(r"_[^\W_]|[^\W_]_", text)) > GLUED:
+        return None
     for run, word, _ in PIECE.findall(text.strip(" \t\n.,;:!?…«»\"'()–—-")):
         if word:
             words += 1
@@ -116,19 +158,28 @@ def _same(a: str, b: str) -> bool:
     return flat(a) == flat(b)
 
 
-def part_of(piece: str, whole: str) -> bool:
-    """Абзац piece — часть надписи whole (знаки и пробелы не важны)."""
-    def flat(text):
-        return re.sub(r"[^\w]", "", _nfc(text).lower())
-    return flat(piece) in flat(whole)
-
-
 class Blank:
     """Пропуск одного вопроса, который не сходится с ответом."""
 
     def __init__(self, text: str, slides: tuple, answer: str, want: "str | None", misses: tuple = ()):
         self.text, self.slides, self.answer, self.want = text, slides, answer, want
         self.misses = misses          # сверка по полному тексту: (слово, сколько черточек стоит) — только несовпавшие
+
+
+def _answers(mine: list, i: int, count: int, short: list) -> "tuple[list, list]":
+    """Откуда брать ответ: (строка файла ответов, короткие надписи слайда ответа). Строка файла — буква варианта
+    («B», «B) отбасынан») или без букв («—») — не ответ на пропуск."""
+    key = [mine[i]] if len(mine) == count and variants(mine[i]) and not CHOICE.match(mine[i]) else []
+    return key, [text for text in short if variants(text)]
+
+
+def _sure(sources: list, blank: list, text: str, segment: tuple) -> bool:
+    """Починку можно предложить: ответ один (все источники — одно и то же, без «/» и приписки через тире),
+    к пропуску не примыкают буквы, и ясно, что на что менять — сплошная черта или групп столько же, сколько слов."""
+    first = variants(sources[0])[0]
+    glued = re.search(r"[^\W_]$", text[:segment[0]]) or re.match(r"[^\W_]", text[segment[1]:])
+    return (all(single(source) and _same(variants(source)[0], first) for source in sources) and not glued
+            and len(blank) in (1, len(WORD.findall(first))))
 
 
 def wrong(pkg) -> list:
@@ -140,6 +191,7 @@ def wrong(pkg) -> list:
         if len(rnd.answers) != len(rnd.questions):
             continue
         mine = written.get(rnd.number, [])
+        paired = len(rnd.repeats) == len(rnd.questions)        # повтор вопроса i — слайд повтора i
         for i, (q, a) in enumerate(zip(rnd.questions, rnd.answers)):
             asked = texts(pkg.xml(q))
             blanks = [text for text in dict.fromkeys(asked) if has_blank(text)]
@@ -147,29 +199,31 @@ def wrong(pkg) -> list:
                 continue
             shown = texts(pkg.xml(a))
             new = [t for t in dict.fromkeys(shown) if t not in asked and "_" not in t and not LABEL.match(t)]
-            short = [t for t in new if len(t.split()) <= SHORT and not t.isdigit()]
-            key = [mine[i]] if len(mine) == len(rnd.answers) else []
+            key, short = _answers(mine, i, len(rnd.answers),
+                                  [t for t in new if len(t.split()) <= SHORT and not t.isdigit()])
             answers = key + short + ([" ".join(short)] if len(short) > 1 else [])
             candidates = [v for text in answers for v in variants(text)]
             for text in blanks:
-                blank = groups(text)
+                blank, segment = groups(text), _segment(text)
                 words = filled(text, new)
                 if words is not None:                      # полный текст на слайде ответа — сверяем по нему
                     if blank == [len(w) for w in words]:
                         continue
                     answer, want = " ".join(words), None
                     misses = tuple((w, n) for w, n in zip(words, blank) if len(w) != n)
-                elif not candidates or not _segment(text) or any(fits(blank, c) for c in candidates):
+                elif not candidates or not segment:
                     continue        # пропуски разбросаны по тексту, а полного текста нет: ответ — не они (название)
+                elif any(fits(blank, c, text[:segment[0]], text[segment[1]:]) for c in candidates):
+                    continue
                 else:
-                    # чинить — только когда ответ один и однозначный: строка файла ответов или единственная короткая
-                    # надпись; несколько надписей (исполнитель, название) или варианты через «/» — правит редактор
-                    source = (key or short)[0]
-                    sure = (key or len(short) == 1) and len(variants(source)) == 1
-                    answer, misses = variants(source)[-1], ()
-                    want = pattern(answer) if sure else None
-                slides = [q] + [r for r in rnd.repeats if any(_same(text, t) for t in texts(pkg.xml(r)))]
+                    # чинить — только когда ответ один и однозначный; иначе правит редактор
+                    answer, misses = variants((key + short)[0])[0], ()
+                    want = pattern(answer) if _sure(key + short, blank, text, segment) else None
+                again = [rnd.repeats[i]] if paired else rnd.repeats
+                slides = [q] + [r for r in again if any(_same(text, t) for t in texts(pkg.xml(r)))]
                 slides += [a] if any(_same(text, t) for t in shown) else []
+                if not paired and len(slides) > 1 + (a in slides):
+                    want = None                            # чей повтор — не понять: починка могла бы задеть чужой вопрос
                 out.append((rnd.number, i + 1, Blank(text, tuple(slides), answer, want, misses)))
     return out
 

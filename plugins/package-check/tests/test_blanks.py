@@ -184,3 +184,91 @@ def test_fix_keeps_the_marks_around_and_other_blanks(tmp_path):
         rnd = pkg.rounds[2]
         assert f"{LYRICS} — ________?!" in blanks.texts(pkg.xml(rnd.questions[6]))
         assert f"Чужой вопрос {'_' * 16} мен" in blanks.texts(pkg.xml(rnd.questions[5]))
+
+
+# ---------- по ревью 24.12: откуда берётся ответ и когда починку предлагать нельзя ----------
+
+@pytest.mark.parametrize("blank, answer, key", [
+    ("______", None, "B"),                                       # ключ — буква варианта, а не слово для пропуска
+    ("______", None, "B) отбасынан"),
+    ("________", None, "Шыдаймын – Қайрат Нұртас"),              # приписка после тире — не часть ответа
+    ("________", "Шыдаймын - Қайрат Нұртас әні", None),
+    ("Ш_______", "Шыдаймын", None),                              # первая буква — подсказка
+    ("_______дың үлгісі", "Басқарудың үлгісі", None),            # окончание и слово написаны рядом с пропуском
+    ("________ деп", "Шыдаймын деп", None),
+])
+def test_these_are_not_findings_either(tmp_path, blank, answer, key):
+    assert found(tmp_path, blank, answer, key=key) == []
+
+
+def test_key_without_letters_is_ignored_and_nothing_crashes(tmp_path):
+    [f] = found(tmp_path, "_" * 16, "Шыдаймын", key="—")
+    assert f.fix == "blanks"
+
+
+def test_year_in_the_answer_is_not_a_line_number(tmp_path):
+    [f] = found(tmp_path, "____", "1991 жылы")
+    assert "«1991 жылы» слов 2" in f.text
+
+
+@pytest.mark.parametrize("blank, answer, key", [
+    ("_" * 16, "Шыдаймын - Қайрат Нұртас әні", None),            # приписка: что из надписи ответ — решает редактор
+    ("Ш______", "Шыдаймын", None),                               # буква вплотную к пропуску
+    ("____, ____", "Сүйем", None),                               # ответ стоит дважды: групп не столько, сколько слов
+    ("_" * 10, "Алматы", "Алма-Ата"),                            # файл ответов и слайд расходятся
+])
+def test_finding_without_a_fix_when_it_is_unclear_what_to_put(tmp_path, blank, answer, key):
+    pptx, docx = deck(tmp_path, blank, answer, key=key)
+    with load(pptx, docx) as pkg:
+        [f] = [f for f in run_all(pkg, load_rules(pkg.kind)) if f.check == "blanks"]
+    assert f.fix is None and "должно быть" not in f.text
+    assert fixes.apply(pptx, {"blanks"}, docx=docx) == (None, [])
+
+
+def test_fix_touches_only_the_question_shape_and_its_own_repeat(tmp_path):
+    """Два вопроса раунда с одинаковыми черточками: каждому повтору — свой ответ; отдельная надпись из тех же
+    черточек на слайде ответа остаётся как была."""
+    slides = classic()
+    for q, answer in ((6, "Алма"), (7, "Астана")):
+        ask, again, reply = (where(slides, 3, q, which) for which in (0, 1, 2))
+        for i in (ask, again, reply):
+            slides[i].texts[1] = f"Вопрос номер {q} про город _____"
+        slides[reply].texts[2] = answer
+    slides[reply].texts.append("_____")
+    pptx = make_pptx(tmp_path, slides)
+    target, done = fixes.apply(pptx, {"blanks"})
+    assert len(done) == 6
+    with load(target) as pkg:
+        assert [f for f in run_all(pkg, load_rules(pkg.kind)) if f.check == "blanks"] == []
+        rnd = pkg.rounds[2]
+        assert "Вопрос номер 6 про город ____" in blanks.texts(pkg.xml(rnd.repeats[5]))
+        assert "Вопрос номер 7 про город ______" in blanks.texts(pkg.xml(rnd.repeats[6]))
+        assert "_____" in blanks.texts(pkg.xml(rnd.answers[6]))
+
+
+def test_line_break_in_the_paragraph_is_left_for_the_editor():
+    from lxml import etree
+    ns = ('xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+          'xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"')
+    xml = (f'<p:sld {ns}><p:sp><p:txBody><a:p><a:r><a:t>Кек аламын</a:t></a:r><a:br/>'
+           f'<a:r><a:t>{"_" * 16}</a:t></a:r></a:p></p:txBody></p:sp></p:sld>')
+    root = etree.fromstring(xml)
+    b = blanks.Blank(f"Кек аламын {'_' * 16}", (1,), "Шыдаймын", "________")
+    assert fixes._put_blank(root, b) is False and "_" * 16 in etree.tostring(root, encoding="unicode")
+
+
+def test_cli_fix_says_what_is_left_by_hand(tmp_path, capsys, monkeypatch):
+    from teztap_check import cli
+    pptx, docx = deck(tmp_path, "_" * 16, "Шыдаймын")
+    monkeypatch.setattr(fixes, "_put_blank", lambda root, b: False)
+    assert cli.main(["fix", str(pptx), "--only", "blanks"]) == 0
+    out = capsys.readouterr().out
+    assert "поправьте вручную" in out and "таких ошибок в пакете нет" not in out
+    assert not list(tmp_path.glob("*түзетілді*"))
+
+
+def test_cli_fix_blanks_makes_a_copy(tmp_path, capsys):
+    from teztap_check import cli
+    pptx, docx = deck(tmp_path, "_" * 16, "Шыдаймын", key="Шыдаймын")
+    assert cli.main(["fix", str(pptx), "--only", "blanks"]) == 0
+    assert capsys.readouterr().out.count("«________» по ответу «Шыдаймын»") == 3

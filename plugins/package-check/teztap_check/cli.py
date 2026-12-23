@@ -2,7 +2,7 @@
 
     check <папка|pptx> [--docx F] [--kind K] [--previous ПАПКА]   отчёт; код 0 — критичного нет, 1 — есть
     pairs <папка|pptx> [--docx F]                                  все пары «вопрос — ответ — строка файла»
-    fix   <папка|pptx> [--only labels,highlights,timers,title,overlays,blanks] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
+    fix   <папка|pptx> [--only labels,highlights,timers,answer_timers,title,overlays,blanks] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
     ack   <папка|pptx> <ключ> --reason "…"                         «так задумано» для этого пакета
 """
 
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import http.client
 import json
 import re
 import sys
@@ -44,7 +45,7 @@ def _installed() -> "tuple | None":
     """Версия установленного плагина — из его plugin.json; файла нет или он испорчен — None."""
     try:
         return _version(PLUGIN_JSON.read_text(encoding="utf-8"))
-    except OSError:
+    except (OSError, ValueError):                      # нет файла или он не в UTF-8
         return None
 
 
@@ -58,14 +59,17 @@ def _fetch(url: str, timeout: float) -> str:
         request = urllib.request.Request(url, headers={"User-Agent": "teztap-package-check"})
         with urllib.request.urlopen(request, timeout=timeout) as reply:
             return reply.read(8192).decode("utf-8", "replace")
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return ""
 
 
 def version_note(timeout: float = 3.0) -> str:
     """Пусто — плагин свежий. Иначе строка для шапки отчёта: вышла версия новее или проверить не удалось.
     Сверяется номер версии этого плагина с его plugin.json в GitHub: правки других плагинов каталога не в счёт."""
-    remote, installed = _version(_fetch(VERSION_URL, timeout)), _installed()
+    try:
+        remote, installed = _version(_fetch(VERSION_URL, timeout)), _installed()
+    except Exception:                                  # сверка версии не должна ронять отчёт, что бы ни пришло
+        return NO_CHECK
     if remote is None or installed is None:
         return NO_CHECK
     if remote > installed:
@@ -129,6 +133,10 @@ def fix(args) -> int:
             if f.fix in only:
                 skip.setdefault(f.fix, set()).update(f.slides)
     target, done = fixes.apply(pptx, only, repeats, skip, docx)
+    if not target and done:
+        print("Починить само не получилось, копия не создавалась:")
+        print("\n".join(f" - {line}" for line in done))
+        return 0
     if not target:
         print("Чинить нечего: таких ошибок в пакете нет. Копия не создавалась.")
         return 0
