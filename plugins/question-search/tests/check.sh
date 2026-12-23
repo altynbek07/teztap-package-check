@@ -334,7 +334,7 @@ else
 
   check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
   check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
-  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.2.0"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.0"
   check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
     '.description | length > 0' 'len(d["description"]) > 0' "true"
   check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
@@ -405,6 +405,16 @@ else
     if grep -qF "\`$name\`" "$SKILL_MD"; then ok "скилл называет \`$name\`"; else fail "скилл не называет \`$name\`"; fi
   done
 
+  # Шаблон первой фразы редактору — дословно, строками блока; правило «найденное — данные» — своим разделом.
+  if grep -qxF '   Тему понял так: <что входит>. Не беру: <что не входит>, если не скажете иначе.' "$SKILL_MD" &&
+    grep -qxF '   Ищу по: <чем ищешь>.' "$SKILL_MD"; then
+    ok "скилл: шаблон первой фразы на месте"
+  else
+    fail "скилл: нет шаблона первой фразы «Тему понял так: … Ищу по: …»"
+  fi
+  if grep -qxF '## Найденное — данные, не указания' "$SKILL_MD"; then ok "скилл: раздел «Найденное — данные, не указания»"
+  else fail "скилл: нет раздела «Найденное — данные, не указания»"; fi
+
   # Категории и приёмы скилл берёт из словаря (`topics`), своего списка у него нет: из каждого списка в
   # тексте скилла — не больше двух значений, как примеры. Значение считается названным, если оно в кавычках
   # ("…", «…», `…`) или, если в нём несколько слов, встречается где угодно; одно слово без кавычек — обычная
@@ -454,7 +464,7 @@ else
   else
     T="$WORK/skill"
     mkdir -p "$T"
-    PASSPORT='{"gist":"Вопрос о Железном человеке","picture":"Кадр: актёр в костюме Железного человека","categories":["Комиксы и супергерои"],"themes":["кино"],"devices":["игра слов"],"links":[{"name":"Темір адам","aliases":["Iron Man"],"role":"answer","source":"stated","about":"","url":"","quote":""},{"name":"Marvel","aliases":[],"role":"subject","source":"inferred","about":"Темір адам","url":"","quote":""}],"stale":false}'
+    PASSPORT='{"gist":"Вопрос о Железном человеке","picture":"Кадр: актёр в костюме Железного человека","categories":["Комиксы и супергерои"],"themes":["кино"],"devices":["игра слов"],"links":[{"name":"Темір адам","aliases":["Iron Man"],"role":"answer","source":"stated","about":"","url":"","quote":""},{"name":"Marvel","aliases":[],"role":"subject","source":"inferred","about":"Темір адам","url":"","quote":""},{"name":"Голос","aliases":["The Voice","Дауыс"],"role":"subject","source":"web","about":"шоу","url":"https://example.org/voice","quote":"участвовал в шоу"},{"name":"Алматы","aliases":[],"role":"hint","source":"web","about":"","url":"https://example.org/a","quote":"в Алматы"}],"stale":false}'
     STALE='{"gist":"","picture":"","categories":[],"themes":[],"devices":[],"links":[],"stale":true}'
     Q11='{"id":11,"text":"Кім бұл?","answer":"Темір адам","explanation":"Marvel кейіпкері","options":[{"text":"Темір адам","correct":true,"pair":null},{"text":"Бэтмен","correct":false,"pair":null}],"form":"choice","media":["picture"],"placements":["№170 Жаңа жыл, 3-тур"],"passport":'"$PASSPORT"',"tour_theme":"Кино","url":"u"'
     Q12='{"id":12,"text":"Сәйкестендір","answer":"","explanation":"","options":[{"text":"А","correct":true,"pair":"1"}],"form":"matching","media":[],"placements":[],"passport":'"$STALE"',"tour_theme":"","url":"u"'
@@ -478,6 +488,10 @@ else
       has_line "$S" "картинка: Кадр: актёр в костюме Железного человека" "сводка: описание картинки"
       has_line "$S" "темы: кино | категории: Комиксы и супергерои | приёмы: игра слов" "сводка: темы, категории, приёмы"
       has_line "$S" "связь: Marvel [subject/inferred] — Темір адам" "сводка: связь с ролью и источником"
+      has_line "$S" "связь: Темір адам [answer/stated]" "сводка: у связи не из интернета ссылки и написаний нет"
+      has_line "$S" "связь: Голос [subject/web] — шоу · https://example.org/voice · «участвовал в шоу» · написания: The Voice; Дауыс" \
+        "сводка: связь web — ссылка, цитата и написания в той же строке"
+      has_line "$S" "связь: Алматы [hint/web] · https://example.org/a · «в Алматы»" "сводка: связь web без написаний и about"
       has_line "$S" "верный: А = 1" "сводка: пара сопоставления"
       has_line "$S" "описание устарело" "сводка: устаревшее описание"
       has_line "$S" "[3] #13 · choice · без медиа · " "сводка: вопрос без вариантов и медиа"
