@@ -168,6 +168,10 @@ else
   for i in "${!bad_keys[@]}"; do
     home=$(home_with_key "")
     before=$(snapshot "$home/.teztap/question-search.header")
+    # Git Bash на Windows сам убирает возврат каретки из переменной окружения: ключ приходит хуку уже верным.
+    if [ "$WINDOWS" = 1 ] && case ${bad_keys[$i]} in *$'\r'*) true ;; *) false ;; esac; then
+      skip "неверный вид #$i — возврат каретки в ключе (Windows убирает его сам)"; continue
+    fi
     run_hook "$home" "${bad_keys[$i]}"
     expect_quiet "неверный вид #$i — тихо" && expect_unchanged "неверный вид #$i — файл не тронут" "$home" "$before"
   done
@@ -633,7 +637,7 @@ else
 
     # Полный просмотр: строка порции и счёт по scan.log.
     line_cmd=$(skill_command 'n=1; f="ВРЕМ"; jq -b -r --arg n ')
-    count_cmd=$(skill_command "awk '\$1==\"читал\"")
+    count_cmd=$(skill_command "LC_ALL=C awk '\$1==\"читал\"")
     if [ -z "$line_cmd" ] || [ -z "$count_cmd" ]; then
       fail "полный просмотр: нет команды строки порции или счёта"
     else
@@ -648,7 +652,9 @@ else
         'порция 2 пришло 3 отобрано 0 total 3043 next_cursor 20 last false quota_left 7000' 'читал 3 1 5' >> "$T/scan.log"
       expected=$(printf '%s\n' 'не дочитана порция 1: номера 3-3' 'закрыто порций 2, пришло 6, прочитано 5, отобрано 2' \
         'последняя закрытая порция 2: total 3043 next_cursor 20 last false quota_left 7000')
-      if [ "$(eval "$count_cmd" | sort)" = "$(printf '%s\n' "$expected" | sort)" ]; then
+      # Язык системы en_US.UTF-8 (обычный на Mac): awk без LC_ALL=C считает разные казахские и русские слова
+      # равными, и «читал» совпадает с «порция».
+      if [ "$(LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 eval "$count_cmd" 2>/dev/null | LC_ALL=C sort)" = "$(printf '%s\n' "$expected" | LC_ALL=C sort)" ]; then
         ok "полный просмотр: счёт — закрытые порции, недочитанные номера, повтор строки порции"
       else
         fail "полный просмотр: счёт" "$(eval "$count_cmd")"
