@@ -1,0 +1,53 @@
+# Тесты обоих плагинов при каждом пуше и pull request. «Проверка пакета» — на Linux, macOS и Windows
+# (редакторы работают на Mac и Windows). Проверки «Поиска вопросов» — bash-скрипт; на Windows он идёт
+# в Git Bash, как у редактора.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  package-check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --quiet pytest lxml
+      - run: python -m pytest -q
+        working-directory: plugins/package-check
+  question-search:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash plugins/question-search/tests/check.sh
+        shell: bash
+  versions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Правка плагина — с новым номером версии (pull request)
+        if: github.event_name == 'pull_request'
+        run: bash scripts/check-versions.sh "origin/${{ github.base_ref }}" HEAD
+      - name: Правка плагина — с новым номером версии (пуш в main)
+        if: github.event_name == 'push'
+        run: |
+          before=${{ github.event.before }}
+          if git rev-parse --verify --quiet "${before}^{commit}" >/dev/null; then
+            bash scripts/check-versions.sh "$before" HEAD
+          else
+            bash scripts/check-versions.sh HEAD HEAD
+          fi

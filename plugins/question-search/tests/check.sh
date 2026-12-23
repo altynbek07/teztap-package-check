@@ -25,12 +25,25 @@ PASSED=0
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
+SKIPPED=0
 ok() { PASSED=$((PASSED + 1)); printf 'ok   %s\n' "$1"; }
+skip() { SKIPPED=$((SKIPPED + 1)); printf 'skip %s\n' "$1"; }
 fail() { FAILED=$((FAILED + 1)); printf 'FAIL %s\n' "$1"; [ $# -gt 1 ] && printf '     %s\n' "$2"; }
 
 # Права файла восьмерично: GNU stat (-c) или BSD stat (-f).
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
 inode() { ls -di "$1" | awk '{print $1}'; }
+
+# Что умеет файловая система: права 600/700 и символические ссылки. В Git Bash на Windows chmod прав не ставит,
+# а ln -s копирует файл — такие проверки там пропускаются (skip). На других системах проба обязана пройти.
+case "$(uname -s)" in MINGW* | MSYS* | CYGWIN*) WINDOWS=1 ;; *) WINDOWS=0 ;; esac
+: >"$WORK/probe"; chmod 600 "$WORK/probe"
+if [ "$(mode "$WORK/probe")" = 600 ]; then HAVE_MODES=1; else HAVE_MODES=0; fi
+mkdir "$WORK/probe-dir"
+if ln -s "$WORK/probe-dir" "$WORK/probe-link" 2>/dev/null && [ -L "$WORK/probe-link" ]; then HAVE_LINKS=1; else HAVE_LINKS=0; fi
+if [ "$WINDOWS" = 0 ] && [ "$HAVE_MODES$HAVE_LINKS" != 11 ]; then
+  fail "файловая система: нет прав 600 или символических ссылок (права=$HAVE_MODES, ссылки=$HAVE_LINKS)"
+fi
 
 # Новый временный HOME; $1 — необязательный суффикс имени (для пробела в пути).
 new_home() {
@@ -73,8 +86,10 @@ expect_key_file() {
   local got
   got=$(cat "$file"; printf _)
   if [ "$got" != "$want" ]; then fail "$name: содержимое файла" "$(od -c "$file" | head -3)"; return; fi
-  if [ "$(mode "$file")" != 600 ]; then fail "$name: права файла $(mode "$file"), нужно 600"; return; fi
-  if [ "$(mode "$dir")" != 700 ]; then fail "$name: права папки $(mode "$dir"), нужно 700"; return; fi
+  if [ "$HAVE_MODES" = 1 ]; then
+    if [ "$(mode "$file")" != 600 ]; then fail "$name: права файла $(mode "$file"), нужно 600"; return; fi
+    if [ "$(mode "$dir")" != 700 ]; then fail "$name: права папки $(mode "$dir"), нужно 700"; return; fi
+  fi
   local extra
   extra=$(ls -A "$dir" | grep -v '^question-search\.header$')
   if [ -n "$extra" ]; then fail "$name: в папке остались файлы" "$extra"; return; fi
@@ -218,32 +233,37 @@ else
     fi
   fi
 
-  # 12. ~/.teztap — ссылка на чужую папку: ничего не пишем и права цели не меняем.
-  home=$(new_home "")
-  mkdir -m 755 "$home/elsewhere"
-  ln -s "$home/elsewhere" "$home/.teztap"
-  run_hook "$home" "$KEY_A"
-  if expect_quiet "~/.teztap — ссылка: тихо"; then
-    if [ -z "$(ls -A "$home/elsewhere")" ] && [ "$(mode "$home/elsewhere")" = 755 ]; then
-      ok "~/.teztap — ссылка: ничего не записано, права цели прежние"
-    else
-      fail "~/.teztap — ссылка: запись через ссылку" "$(ls -lA "$home/elsewhere"; mode "$home/elsewhere")"
+  if [ "$HAVE_LINKS" = 1 ]; then
+    # 12. ~/.teztap — ссылка на чужую папку: ничего не пишем и права цели не меняем.
+    home=$(new_home "")
+    mkdir -m 755 "$home/elsewhere"
+    ln -s "$home/elsewhere" "$home/.teztap"
+    run_hook "$home" "$KEY_A"
+    if expect_quiet "~/.teztap — ссылка: тихо"; then
+      if [ -z "$(ls -A "$home/elsewhere")" ] && [ "$(mode "$home/elsewhere")" = 755 ]; then
+        ok "~/.teztap — ссылка: ничего не записано, права цели прежние"
+      else
+        fail "~/.teztap — ссылка: запись через ссылку" "$(ls -lA "$home/elsewhere"; mode "$home/elsewhere")"
+      fi
     fi
-  fi
 
-  # 13. Файл ключа — ссылка на папку: ничего не пишем в папку по ссылке.
-  home=$(new_home "")
-  mkdir -m 700 "$home/.teztap"
-  mkdir "$home/elsewhere"
-  ln -s "$home/elsewhere" "$home/.teztap/question-search.header"
-  run_hook "$home" "$KEY_A"
-  if expect_quiet "файл ключа — ссылка на папку: тихо"; then
-    if [ -z "$(ls -A "$home/elsewhere")" ] && [ -L "$home/.teztap/question-search.header" ] &&
-      [ "$(ls -A "$home/.teztap")" = question-search.header ]; then
-      ok "файл ключа — ссылка на папку: ничего не записано"
-    else
-      fail "файл ключа — ссылка на папку: что-то записано" "$(ls -lA "$home/elsewhere" "$home/.teztap")"
+    # 13. Файл ключа — ссылка на папку: ничего не пишем в папку по ссылке.
+    home=$(new_home "")
+    mkdir -m 700 "$home/.teztap"
+    mkdir "$home/elsewhere"
+    ln -s "$home/elsewhere" "$home/.teztap/question-search.header"
+    run_hook "$home" "$KEY_A"
+    if expect_quiet "файл ключа — ссылка на папку: тихо"; then
+      if [ -z "$(ls -A "$home/elsewhere")" ] && [ -L "$home/.teztap/question-search.header" ] &&
+        [ "$(ls -A "$home/.teztap")" = question-search.header ]; then
+        ok "файл ключа — ссылка на папку: ничего не записано"
+      else
+        fail "файл ключа — ссылка на папку: что-то записано" "$(ls -lA "$home/elsewhere" "$home/.teztap")"
+      fi
     fi
+  else
+    skip "~/.teztap — ссылка: нет символических ссылок"
+    skip "файл ключа — ссылка на папку: нет символических ссылок"
   fi
 
   # 14–15. Сбой переименования и сигнал во время записи: файл ключа прежний, временного не
@@ -304,7 +324,7 @@ json_valid() {
 # json_get FILE JQ PY — значение поля; в выражении PY разобранный файл называется `d`.
 json_get() {
   case $JSON_TOOL in
-    jq) jq -r "$2" "$1" 2>/dev/null ;;
+    jq) jq -b -r "$2" "$1" 2>/dev/null ;;
     python3)
       python3 -I -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -334,7 +354,7 @@ else
 
   check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
   check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
-  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.2"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.3"
   check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
     '.description | length > 0' 'len(d["description"]) > 0' "true"
   check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
@@ -526,7 +546,7 @@ else
       printf '{"expr": ["p:Marvel"], "limit": 20}' > "$T/g/q1p1.json"
       page r1p1.json 1 21 45 20 9000
       out=$(next_page "q=1; p=2")
-      if [ "$(jq -c . "$T/g/q1p2.json" 2>/dev/null)" = '{"expr":["p:Marvel"],"limit":20,"cursor":20}' ]; then
+      if [ "$(jq -b -c . "$T/g/q1p2.json" 2>/dev/null)" = '{"expr":["p:Marvel"],"limit":20,"cursor":20}' ]; then
         ok "«Дальше»: тело следующей страницы с cursor"
       else
         fail "«Дальше»: тело следующей страницы" "$out"
@@ -550,7 +570,7 @@ else
       printf '{"detail": "ошибка"}' > "$T/g/r3p1.json"
       page r10p1.json 500 520 400 520 9000
       out=$(next_page "q=1; p=3")
-      if [ "$(jq -c .cursor "$T/g/q1p3.json" 2>/dev/null)" = 40 ]; then
+      if [ "$(jq -b -c .cursor "$T/g/q1p3.json" 2>/dev/null)" = 40 ]; then
         ok "«Дальше»: чужие запросы (r10…) и ответы с ошибкой не путают"
       else
         fail "«Дальше»: чужие запросы и ответы с ошибкой" "$out"
@@ -592,7 +612,7 @@ else
       printf '{"expr": ["p:a"], "limit": 20}' > "$T/n/b1.json"
       printf '{"items": [{"id": 1}]}' > "$T/n/packages.json"
       out=$(new_request "q=1")
-      if [ "$(jq -c . "$T/n/q1p1.json" 2>/dev/null)" = '{"expr":["p:a"],"limit":20}' ] && case $out in *"ещё не известен"*) true ;; *) false ;; esac; then
+      if [ "$(jq -b -c . "$T/n/q1p1.json" 2>/dev/null)" = '{"expr":["p:a"],"limit":20}' ] && case $out in *"ещё не известен"*) true ;; *) false ;; esac; then
         ok "«Новый запрос»: первый запрос — тело из черновика, предел ещё не известен"
       else
         fail "«Новый запрос»: первый запрос" "$out"
@@ -604,7 +624,7 @@ else
         fail "«Новый запрос»: мало предела — тело всё же есть" ;; *) fail "«Новый запрос»: мало предела не остановило" "$out" ;; esac
       jq -n '{items: [range(1; 21) | {id: .}], total: 45, next_cursor: 20, quota_left: 9000}' > "$T/n/r1p1.json"
       out=$(new_request "q=2")
-      if [ "$(jq -c .expr "$T/n/q2p1.json" 2>/dev/null)" = '["p:b"]' ] && case $out in *"предел: 9000"*) true ;; *) false ;; esac; then
+      if [ "$(jq -b -c .expr "$T/n/q2p1.json" 2>/dev/null)" = '["p:b"]' ] && case $out in *"предел: 9000"*) true ;; *) false ;; esac; then
         ok "«Новый запрос»: предела хватает — тело и остаток в выводе"
       else
         fail "«Новый запрос»: предела хватает" "$out"
@@ -651,5 +671,5 @@ else
   fi
 fi
 
-printf '\n%d ok, %d failed\n' "$PASSED" "$FAILED"
+printf '\n%d ok, %d failed, %d skipped\n' "$PASSED" "$FAILED" "$SKIPPED"
 [ "$FAILED" -eq 0 ]
