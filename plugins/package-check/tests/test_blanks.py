@@ -122,3 +122,65 @@ def test_fix_skips_what_the_editor_confirmed(tmp_path):
     with load(pptx, docx) as pkg:
         slides = blanks.wrong(pkg)[0][2].slides
     assert fixes.apply(pptx, {"blanks"}, skip={"blanks": frozenset(slides)}, docx=docx) == (None, [])
+
+
+# ---------- края: чтобы не было ложных находок и починка не задела лишнего ----------
+
+def test_note_in_brackets_does_not_become_a_second_word(tmp_path):
+    assert found(tmp_path, "_____ _____", "Сүйем (қайталау)") == []
+
+
+def test_template_matching_does_not_hang_on_a_long_text():
+    import time
+    question = "__ а " * 40 + "б"
+    start = time.monotonic()
+    assert blanks.filled(question, ["а" * 4000, "а " * 2000]) is None
+    assert time.monotonic() - start < 1
+
+
+def test_bare_blank_is_not_matched_against_any_text():
+    """Голый пропуск без слов вопроса не «находит» первое слово чужой надписи."""
+    assert blanks.filled("________", ["Қазақ отбасы"]) is None
+    assert blanks.filled("жек көрсең де ________", ["Мені мейлі жек көрсең де шыдаймын деп"]) == ["шыдаймын"]
+    assert blanks.filled("еді. ______ның алысқан", ["дүлдүл еді. Аламанның алысқан думанында"]) == ["Аламан"]
+
+
+def test_words_on_two_lines_are_two_groups():
+    par = ('<a:p xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:r><a:t>____</a:t></a:r><a:br/>'
+           '<a:r><a:t>_____</a:t></a:r></a:p>')
+    from lxml import etree
+    assert blanks.groups(blanks.line(etree.fromstring(par))) == [4, 5]
+
+
+@pytest.mark.parametrize("answer, extra", [("Бас қару / басқару", None), ("Шыдаймын", "Мақсат Жұбаниязов")])
+def test_fix_is_not_offered_when_the_answer_is_not_single(tmp_path, answer, extra):
+    """Варианты через «/» или несколько коротких надписей (исполнитель, название): какая из них ответ — знает редактор."""
+    slides = classic()
+    ask, reply = where(slides, 3, 7, 0), where(slides, 3, 7, 2)
+    slides[ask].texts[1] = slides[reply].texts[1] = f"{LYRICS} {'_' * 20}"
+    slides[reply].texts[2] = answer
+    if extra:
+        slides[reply].texts.insert(3, extra)
+    pptx = make_pptx(tmp_path, slides)
+    with load(pptx) as pkg:
+        [f] = [f for f in run_all(pkg, load_rules(pkg.kind)) if f.check == "blanks"]
+    assert f.fix is None and "должно быть" not in f.text
+    assert fixes.apply(pptx, {"blanks"}) == (None, [])
+
+
+def test_fix_keeps_the_marks_around_and_other_blanks(tmp_path):
+    """Знаки вокруг пропуска остаются свои, чужой абзац с такими же черточками не трогается."""
+    slides = classic()
+    ask, reply = where(slides, 3, 7, 0), where(slides, 3, 7, 2)
+    slides[ask].texts[1] = slides[reply].texts[1] = f"{LYRICS} — {'_' * 16}?!"
+    slides[reply].texts[2] = "Шыдаймын!"
+    other = where(slides, 3, 6, 0)
+    slides[other].texts[1] = f"Чужой вопрос {'_' * 16} мен"
+    pptx = make_pptx(tmp_path, slides)
+    docx = make_docx(tmp_path, {**answer_key(COUNTS), 3: [f"Ответ3х{q}" for q in range(1, 6)] + ["Шестнадцатьбуквв", "Шыдаймын!"]})
+    target, done = fixes.apply(pptx, {"blanks"}, docx=docx)
+    assert len(done) == 2
+    with load(target, docx) as pkg:
+        rnd = pkg.rounds[2]
+        assert f"{LYRICS} — ________?!" in blanks.texts(pkg.xml(rnd.questions[6]))
+        assert f"Чужой вопрос {'_' * 16} мен" in blanks.texts(pkg.xml(rnd.questions[5]))

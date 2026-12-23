@@ -307,17 +307,19 @@ def fix_blanks(deck: Deck, pptx: Path, docx: "Path | None", skip: frozenset = fr
         for n in b.slides:
             root, changed = etree.fromstring(deck.text(order[n - 1]).encode()), False
             for par in root.iter(f"{A}p"):
-                texts = list(par.iter(f"{A}t"))
-                line = "".join(x.text or "" for x in texts)
-                if blanks.has_blank(line) and blanks.groups(line) == blanks.groups(b.text):
-                    start, end = blanks.RUN.search(line).start(), [m.end() for m in blanks.RUN.finditer(line)][-1]
-                    replace_span(texts, start, end, b.want)
-                    changed = True
+                nodes = list(par.iter(f"{A}t"))
+                text = "".join(x.text or "" for x in nodes)
+                # только абзац этой надписи: тот же пропуск и те же слова вокруг; перенос строки внутри пропуска
+                # (a:br) сдвигает места кусков — такой абзац не трогаем
+                if (not blanks.has_blank(text) or blanks.groups(text) != blanks.groups(b.text)
+                        or text != blanks.line(par) or not blanks.part_of(text, b.text)):
+                    continue
+                runs = list(blanks.RUN.finditer(text))
+                replace_span(nodes, runs[0].start(), runs[-1].end(), b.want)
+                changed = True
             if changed:
                 deck.write(order[n - 1], _dump(root))
                 fixed.append(f"слайд {n}: «{b.want}» по ответу «{b.answer}»")
-            else:
-                fixed.append(f"слайд {n}: пропуск разбит на несколько строк — не тронут, поправьте вручную: «{b.want}»")
     return fixed
 
 
