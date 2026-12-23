@@ -36,11 +36,12 @@ def key_summary(pkg, findings: list, pairs: int) -> str:
 
 
 def render(pkg, open_: list, confirmed: list, warnings: list, version_note: str, rules_date: str,
-           pairs: int = 0) -> str:
+           pairs: int = 0, version: str = "") -> str:
     kind = KIND_NAMES.get(pkg.kind) or ("не распознан — проверено только общее для всех типов; "
                                         "тип можно указать: --kind classic | themed | music | final")
     lines = [version_note] if version_note else []
-    lines.append(f"Пакет {base_stem(pkg.path)} · тип: {kind} · правила от {ru_date(rules_date)}")
+    lines.append(f"Пакет {base_stem(pkg.path)} · тип: {kind} · правила от {ru_date(rules_date)}"
+                 + (f", версия {version}" if version else ""))
     lines += [f"! {w}" for w in warnings]
     if pkg.rounds and not pkg.readable:
         lines.append("! вопросы этого типа игры не читаются — проверены только служебные слайды")

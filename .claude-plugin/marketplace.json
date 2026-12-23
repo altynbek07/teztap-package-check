@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "teztap-package-check",
-      "source": "./",
+      "source": "./plugins/package-check",
       "displayName": "TEZTAP: проверка пакета",
       "author": {
         "name": "Altynbek",

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Перед отправкой в GitHub: у каждого изменённого плагина поднят номер версии. Проверяется сам отправляемый
+# коммит, а не рабочая папка. Включить один раз: git config core.hooksPath .githooks
+git fetch --quiet origin main || echo "нет связи с GitHub — сравниваю с тем origin/main, что есть на компьютере"
+check="$(git rev-parse --show-toplevel)/scripts/check-versions.sh"
+while read -r _ local_sha remote_ref _; do
+  [ "$remote_ref" = refs/heads/main ] || continue
+  case $local_sha in *[!0]*) bash "$check" origin/main "$local_sha" || exit 1 ;; esac
+done
+exit 0

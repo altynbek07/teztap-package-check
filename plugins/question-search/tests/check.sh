@@ -359,7 +359,7 @@ else
     "TEZTAP: поиск вопросов"
   check_value "marketplace.json: первый плагин на месте" "$MARKET_JSON" \
     '.plugins[0] | "\(.name) \(.source)"' '"%s %s" % (d["plugins"][0]["name"], d["plugins"][0]["source"])' \
-    "teztap-package-check ./"
+    "teztap-package-check ./plugins/package-check"
 fi
 
 # --- скилл --------------------------------------------------------------------------------

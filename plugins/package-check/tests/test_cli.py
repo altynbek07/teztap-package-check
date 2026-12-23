@@ -1,4 +1,6 @@
+import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -88,21 +90,59 @@ def test_version_note_without_network_is_fast(monkeypatch):
     assert "не удалось" in note.lower() and time.monotonic() - t < 3
 
 
+class _Reply:
+    def __init__(self, text): self.text = text
+    def read(self, n=-1): return self.text.encode()
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+
+
+def _remote(monkeypatch, text):
+    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: _Reply(text))
+
+
 def test_version_note_newer_and_same(monkeypatch):
+    """Сверяется номер версии плагина: новее в GitHub — «вышли новые правила», тот же или старее — пусто."""
     monkeypatch.undo()
-
-    class Reply:
-        def __init__(self, text): self.text = text
-        def read(self, n=-1): return self.text.encode()
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply("2099-01-01\n"))
-    assert "Вышли новые правила от 01.01.2099" in version_note()
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply(cli.rules_date() + "\n"))
+    _remote(monkeypatch, '{"name": "teztap-package-check", "version": "99.0.0"}')
+    assert version_note() == "Вышли новые правила (версия 99.0.0): обновите плагин и перезапустите проверку."
+    _remote(monkeypatch, cli.PLUGIN_JSON.read_text(encoding="utf-8"))
     assert version_note() == ""
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply("<html>404</html>"))
-    assert "не удалось" in version_note().lower()
+    _remote(monkeypatch, '{"version": "0.0.1"}')
+    assert version_note() == ""
+    for broken in ("<html>404</html>", '{"version": "новая"}', '{"name": "x"}', "[]", '{"version": 2}'):
+        _remote(monkeypatch, broken)
+        assert "не удалось" in version_note().lower(), broken
+
+
+def test_version_is_compared_as_numbers_not_text(monkeypatch):
+    monkeypatch.undo()
+    monkeypatch.setattr(cli, "PLUGIN_JSON", type("F", (), {"read_text": lambda self, encoding: '{"version": "1.9.0"}'})())
+    _remote(monkeypatch, '{"version": "1.10.0"}')
+    assert version_note().startswith("Вышли новые правила (версия 1.10.0)")
+
+
+def test_broken_plugin_json_does_not_break_the_check(tmp_path, capsys, monkeypatch):
+    """Свой plugin.json не читается — проверка идёт, в шапке нет версии, сверка честно говорит «не удалось»."""
+    monkeypatch.undo()
+    for broken in (tmp_path / "нет.json", tmp_path / "plugin.json"):
+        (tmp_path / "plugin.json").write_text("{", encoding="utf-8")
+        monkeypatch.setattr(cli, "PLUGIN_JSON", broken)
+        _remote(monkeypatch, '{"version": "99.0.0"}')
+        assert cli.plugin_version() == "" and "не удалось" in version_note().lower()
+    deck = tmp_path / "deck"
+    deck.mkdir()
+    make_pptx(deck, classic())
+    main(["check", str(deck), "--offline"])
+    assert ", версия" not in capsys.readouterr().out.splitlines()[0]
+
+
+def test_plugin_version_is_in_the_report_header(tmp_path, capsys):
+    make_pptx(tmp_path, classic())
+    main(["check", str(tmp_path)])
+    version = json.loads(cli.PLUGIN_JSON.read_text(encoding="utf-8"))["version"]
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    assert f", версия {version}" in capsys.readouterr().out.splitlines()[0]
 
 
 def test_stale_rules_note_is_the_first_line(tmp_path, capsys, monkeypatch):
@@ -177,17 +217,3 @@ def test_fix_repeat_from_the_command_line(tmp_path, capsys):
     assert main(["fix", str(src), "--repeat", f"4:2:{i + 1}"]) == 0
     assert "поставлен вопрос 2" in capsys.readouterr().out
     assert main(["fix", str(src)]) == 2
-
-
-def test_installed_build_is_compared_with_the_latest_commit(monkeypatch):
-    """Плагин установлен в папку с именем сборки: новая сборка в GitHub — «вышли новые правила», даже в тот же день."""
-    class Reply:
-        def __init__(self, text): self.text = text
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-        def read(self, n=-1): return self.text.encode()
-    monkeypatch.setattr(cli, "installed_build", lambda: "c1d336fa9506")
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply("d976a7c0000000000000000000000000000000ff"))
-    assert version_note().startswith("Вышли новые правила")
-    monkeypatch.setattr(urllib.request, "urlopen", lambda *a, **k: Reply("c1d336fa95060ecad3509cf6e98850344e2d37e0"))
-    assert version_note() == ""

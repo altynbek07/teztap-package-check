@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import json
 import re
 import sys
 import urllib.request
@@ -23,38 +24,52 @@ from .finding import CRITICAL, FIXES
 from .package import KIND_NAMES, find_files, load
 from .rules import load_rules, rules_date
 
-VERSION_URL = "https://raw.githubusercontent.com/altynbek07/teztap-package-check/main/VERSION"
-BUILD_URL = "https://api.github.com/repos/altynbek07/teztap-package-check/commits/main"
+PLUGIN_JSON = Path(__file__).resolve().parent.parent / ".claude-plugin" / "plugin.json"
+VERSION_URL = ("https://raw.githubusercontent.com/altynbek07/teztap-package-check/main/"
+               "plugins/package-check/.claude-plugin/plugin.json")
 UPDATE_HINT = "обновите плагин и перезапустите проверку"
+NO_CHECK = "Не удалось проверить, свежие ли правила — проверка идёт по установленным."
 
 
-def installed_build() -> "str | None":
-    """Сборка установленного плагина: Claude кладёт его в папку с именем коммита. Запуск из исходников — None."""
-    name = Path(__file__).resolve().parent.parent.name
-    return name if re.fullmatch(r"[0-9a-f]{12,40}", name) else None
-
-
-def _fetch(url: str, timeout: float, accept: str = "") -> str:
+def _version(text: str) -> "tuple | None":
+    """Номер версии из текста plugin.json — тройка чисел; не разобрать — None."""
     try:
-        request = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": "teztap-package-check"})
+        found = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", json.loads(text)["version"])
+    except (ValueError, KeyError, TypeError):
+        return None
+    return tuple(map(int, found.groups())) if found else None
+
+
+def _installed() -> "tuple | None":
+    """Версия установленного плагина — из его plugin.json; файла нет или он испорчен — None."""
+    try:
+        return _version(PLUGIN_JSON.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
+def plugin_version() -> str:
+    """Номер версии для шапки отчёта; поднимается при каждой правке плагина. Не прочитать — пусто."""
+    return ".".join(map(str, _installed() or ()))
+
+
+def _fetch(url: str, timeout: float) -> str:
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "teztap-package-check"})
         with urllib.request.urlopen(request, timeout=timeout) as reply:
-            return reply.read(64).decode("utf-8", "replace").strip()
+            return reply.read(8192).decode("utf-8", "replace")
     except (OSError, ValueError):
         return ""
 
 
 def version_note(timeout: float = 3.0) -> str:
-    """Пусто — правила свежие. Иначе строка для шапки отчёта: вышли новые или проверить не удалось.
-    Сначала сверяется сборка (любая правка в GitHub, даже в тот же день), не вышло — дата правил."""
-    build = installed_build()
-    latest = _fetch(BUILD_URL, timeout, "application/vnd.github.sha") if build else ""
-    if build and re.fullmatch(r"[0-9a-f]{40}", latest):
-        return "" if latest.startswith(build) else f"Вышли новые правила: {UPDATE_HINT}."
-    remote = _fetch(VERSION_URL, timeout)
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", remote):
-        return "Не удалось проверить, свежие ли правила (нет связи с GitHub) — проверка идёт по установленным."
-    if remote > rules_date():
-        return f"Вышли новые правила от {report.ru_date(remote)}: {UPDATE_HINT}."
+    """Пусто — плагин свежий. Иначе строка для шапки отчёта: вышла версия новее или проверить не удалось.
+    Сверяется номер версии этого плагина с его plugin.json в GitHub: правки других плагинов каталога не в счёт."""
+    remote, installed = _version(_fetch(VERSION_URL, timeout)), _installed()
+    if remote is None or installed is None:
+        return NO_CHECK
+    if remote > installed:
+        return f"Вышли новые правила (версия {'.'.join(map(str, remote))}): {UPDATE_HINT}."
     return ""
 
 
@@ -84,7 +99,8 @@ def check(args) -> int:
         found = _findings(pkg, args.previous)
         open_, confirmed = acks.split(found, acks.load_acks(pkg.path, warnings))
         note = "" if args.offline else version_note()
-        print(report.render(pkg, open_, confirmed, warnings, note, rules_date(), answer_key.compare(pkg)[1]), end="")
+        print(report.render(pkg, open_, confirmed, warnings, note, rules_date(), answer_key.compare(pkg)[1],
+                            plugin_version()), end="")
     return 1 if any(f.severity == CRITICAL for f in open_) else 0
 
 
