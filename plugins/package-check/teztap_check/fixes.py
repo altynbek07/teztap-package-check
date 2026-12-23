@@ -13,13 +13,14 @@ from pathlib import Path
 from lxml import etree
 
 from .acks import base_stem
+from .checks import blanks
 from .checks.highlights import lit
 from .checks.labels import wrong_labels
 from .checks.overlays import misplaced
 from .checks.title import file_date, title_slide
 from .deck import Deck
 from .finding import FIXES
-from .package import detect_kind
+from .package import detect_kind, load
 from .reading import A, LABEL, P, R, highlighted, question_id, rounds, spans
 from .timers import _Slide, timer_changes
 
@@ -296,10 +297,35 @@ def fix_repeat(deck: Deck, r: int, q: int, slide: int) -> str:
     return f"повтор {r}-го раунда — слайд {slide}: поставлен вопрос {q} (текст со слайда {source})."
 
 
+def fix_blanks(deck: Deck, pptx: Path, docx: "Path | None", skip: frozenset = frozenset()) -> list[str]:
+    """Черточки пропуска — по ответу: под каждое слово своя группа, в ней столько «_», сколько букв (знаки между
+    словами — как в ответе). Меняется надпись вопроса, та же надпись в повторе и на слайде ответа."""
+    with load(pptx, docx) as pkg:
+        found = [b for _, _, b in blanks.wrong(pkg) if b.want and not skip & set(b.slides)]
+    fixed, order = [], deck.slide_order()
+    for b in found:
+        for n in b.slides:
+            root, changed = etree.fromstring(deck.text(order[n - 1]).encode()), False
+            for par in root.iter(f"{A}p"):
+                texts = list(par.iter(f"{A}t"))
+                line = "".join(x.text or "" for x in texts)
+                if blanks.has_blank(line) and blanks.groups(line) == blanks.groups(b.text):
+                    start, end = blanks.RUN.search(line).start(), [m.end() for m in blanks.RUN.finditer(line)][-1]
+                    replace_span(texts, start, end, b.want)
+                    changed = True
+            if changed:
+                deck.write(order[n - 1], _dump(root))
+                fixed.append(f"слайд {n}: «{b.want}» по ответу «{b.answer}»")
+            else:
+                fixed.append(f"слайд {n}: пропуск разбит на несколько строк — не тронут, поправьте вручную: «{b.want}»")
+    return fixed
+
+
 APPLY = {"labels": fix_round_labels, "highlights": drop_answer_highlights, "timers": fix_timers,
          "answer_timers": drop_answer_timers, "overlays": move_overlays}
 TITLES = {"labels": "надписи раундов", "highlights": "убрано выделение ответа", "timers": "таймеры",
-          "title": "титульник", "answer_timers": "таймер на слайде ответа", "overlays": "надпись поверх слова"}
+          "title": "титульник", "answer_timers": "таймер на слайде ответа", "overlays": "надпись поверх слова",
+          "blanks": "черточки пропуска"}
 
 
 def fixed_path(pptx: Path) -> Path:
@@ -314,14 +340,16 @@ def fixed_path(pptx: Path) -> Path:
 
 
 def apply(pptx: Path, only: set, repeats: "list[tuple[int, int, int]]" = (),
-          skip: "dict[str, frozenset] | None" = None) -> "tuple[Path | None, list[str]]":
+          skip: "dict[str, frozenset] | None" = None, docx: "Path | None" = None) -> "tuple[Path | None, list[str]]":
     """Сделать починки из only и переносы вопросов в повтор (раунд, вопрос, слайд повтора) в одной копии.
-    skip — {починка: слайды, которые редактор подтвердил «так задумано»}: их не трогать.
+    skip — {починка: слайды, которые редактор подтвердил «так задумано»}: их не трогать. docx — файл ответов:
+    по нему починка blanks берёт ответ.
     Возвращает путь копии и что сделано; чинить нечего — (None, [])."""
     unknown = set(only) - set(FIXES)
     if unknown:
         raise ValueError(f"нет такой починки: {', '.join(sorted(unknown))}; есть: {', '.join(FIXES)}")
-    fixers = {**APPLY, "title": lambda deck, skip: fix_title(deck, pptx, skip)}
+    fixers = {**APPLY, "title": lambda deck, skip: fix_title(deck, pptx, skip),
+              "blanks": lambda deck, skip: fix_blanks(deck, pptx, docx, skip)}
     skip = skip or {}
     with Deck(pptx) as deck:
         done = [fix_repeat(deck, *item) for item in repeats]

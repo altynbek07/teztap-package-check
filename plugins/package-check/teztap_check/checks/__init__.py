@@ -5,10 +5,10 @@ from __future__ import annotations
 import dataclasses
 
 from ..finding import IMPORTANT, Finding
-from . import (answer_key, ending, highlights, labels, logos, media, overlays, promo, repeat, repeat_promise,
+from . import (answer_key, blanks, ending, highlights, labels, logos, media, overlays, promo, repeat, repeat_promise,
                required, round_titles, scripts, skeleton, submit_timer, template_diff, timers, title)
 
-ALL = [skeleton, required, ending, repeat_promise, repeat, submit_timer, answer_key, highlights, timers, media,
+ALL = [skeleton, required, ending, repeat_promise, repeat, submit_timer, answer_key, blanks, highlights, timers, media,
        labels, round_titles, scripts, title, overlays, promo, logos]
 
 

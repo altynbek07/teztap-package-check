@@ -75,6 +75,7 @@
     "promo": "minor",
     "template_diff": "minor",
     "logos": "minor",
-    "overlays": "important"
+    "overlays": "important",
+    "blanks": "important"
   }
 }

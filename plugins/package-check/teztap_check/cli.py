@@ -2,7 +2,7 @@
 
     check <папка|pptx> [--docx F] [--kind K] [--previous ПАПКА]   отчёт; код 0 — критичного нет, 1 — есть
     pairs <папка|pptx> [--docx F]                                  все пары «вопрос — ответ — строка файла»
-    fix   <папка|pptx> [--only labels,highlights,timers,title,overlays] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
+    fix   <папка|pptx> [--only labels,highlights,timers,title,overlays,blanks] [--repeat 4:2:117]   починки в копии «… түзетілді.pptx»
     ack   <папка|pptx> <ключ> --reason "…"                         «так задумано» для этого пакета
 """
 
@@ -124,10 +124,11 @@ def fix(args) -> int:
     skip: dict = {}
     pkg, _ = _open(args)
     with pkg:                                           # подтверждённое «так задумано» починка не трогает
+        docx = pkg.answers_docx
         for f in acks.split(_findings(pkg), acks.load_acks(pptx))[1]:
             if f.fix in only:
                 skip.setdefault(f.fix, set()).update(f.slides)
-    target, done = fixes.apply(pptx, only, repeats, skip)
+    target, done = fixes.apply(pptx, only, repeats, skip, docx)
     if not target:
         print("Чинить нечего: таких ошибок в пакете нет. Копия не создавалась.")
         return 0
