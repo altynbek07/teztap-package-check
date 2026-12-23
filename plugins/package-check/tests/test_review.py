@@ -154,3 +154,19 @@ def test_letter_with_comma_and_option_text(written, choice, same):
 def test_comma_does_not_hide_a_wrong_answer(written, slide, same):
     """Ревью 17.12.2026: «A, B (оба)» — две буквы, а не буква и текст; пустой текст после буквы — не совпадение."""
     assert agrees(written, slide) is same
+
+
+def test_title_fix_changes_only_the_first_number_on_the_slide(tmp_path):
+    """Второй «№…» на титульнике (номер договора, сезона) — не номер игры: починка его не трогает."""
+    slides = classic()
+    slides[1].texts = ["№211", "01.01.2027", "Келісім №17"]
+    out, done = apply(make_pptx(tmp_path, slides), {"title"})
+    assert len([line for line in done if "№" in line]) == 1
+    with load(out) as pkg:
+        assert "№17" in pkg.xml(2)
+
+
+@pytest.mark.parametrize("written, slide", [("1991 год", {"1992", "год"}), ("25 декабря", {"26", "декабря"})])
+def test_different_numbers_do_not_agree_because_of_a_common_word(written, slide):
+    assert agrees(written, SlideAnswer(words=slide)) is False
+    assert agrees(written, SlideAnswer(words=set(written.split()))) is True

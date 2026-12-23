@@ -290,8 +290,9 @@ def agrees(written: str, slide: SlideAnswer) -> bool | None:
     flat_w = re.sub(r"\W", "", main.lower())
     flat_s = "".join(sorted(slide.words))
     big = {s for s in slide.words if len(s) >= 3 or s.isdigit()}
-    if {w for w in need if w.isdigit()} and {s for s in big if s.isdigit()} and not (need & big):
-        return False                                # и там и там числа, и ни одно не совпало
+    mine, theirs = {w for w in need if w.isdigit()}, {s for s in big if s.isdigit()}
+    if mine and theirs and not (mine & theirs):
+        return False        # и там и там числа, и ни одно не совпало: «1991 год» и «1992 год» — разные ответы
     # Достаточно одного общего слова: в файле ответов ответ часто на трёх языках и с пояснением, на слайде — коротко.
     return (any(_close(w, s) for w in need for s in slide.words)
             or (len(flat_w) >= 4 and flat_w in "".join(slide.words)) or bool(flat_w) and flat_w in flat_s)

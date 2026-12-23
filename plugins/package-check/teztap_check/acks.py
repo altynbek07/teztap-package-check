@@ -37,7 +37,10 @@ def load_acks(pptx: Path, warnings: "list | None" = None) -> dict:
 
 
 def add_ack(pptx: Path, key: str, reason: str, today: str, text: str = "") -> None:
-    acks = load_acks(pptx)
+    broken: list = []
+    acks = load_acks(pptx, broken)
+    if broken:                                   # не затирать прежние подтверждения пустым списком
+        raise ValueError(f"{broken[0]}; исправьте или удалите этот файл и повторите")
     acks[key] = {"ключ": key, "причина": reason, "дата": today, "находка": text}
     acks_path(pptx).write_text(json.dumps({LIST: list(acks.values())}, ensure_ascii=False, indent=2) + "\n",
                                encoding="utf-8")

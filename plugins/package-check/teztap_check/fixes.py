@@ -224,15 +224,20 @@ def fix_title(deck: Deck, pptx: Path, skip: frozenset = frozenset()) -> list[str
         return fixed
     part = deck.slide_order()[n - 1]
     root = etree.fromstring(deck.text(part).encode())
-    for par in root.iter(f"{A}p"):
-        for pattern, want in ((r"№\s*(\d+)", str(number)), (r"()(\d{2}\.\d{2}\.\d{4})", date)):
+    # Меняется первый номер и первая дата слайда — те же, что называет проверка; другой «№…» ниже (номер
+    # договора, сезона) остаётся как есть.
+    for pattern, want in ((r"№\s*(\d+)", str(number)), (r"()(\d{2}\.\d{2}\.\d{4})", date)):
+        for par in root.iter(f"{A}p"):
             texts = list(par.iter(f"{A}t"))
             m = re.search(pattern, "".join(x.text or "" for x in texts))
-            got = m.group(m.lastindex) if m else None
-            if got and want and got != want:
+            if not m:
+                continue
+            got = m.group(m.lastindex)
+            if want and got != want:
                 replace_span(texts, m.start(m.lastindex), m.end(m.lastindex), want)
                 mark = "№" if m.lastindex == 1 else ""
                 fixed.append(f"слайд {n}: {mark}{got} → {mark}{want}")
+            break
     if fixed:
         deck.write(part, _dump(root))
     return fixed

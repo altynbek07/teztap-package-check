@@ -40,3 +40,12 @@ def test_ack_file_with_broken_json_is_reported_not_fatal(tmp_path):
 
 def test_no_ack_file(tmp_path):
     assert load_acks(make_pptx(tmp_path, classic())) == {}
+
+
+def test_broken_acks_file_is_not_overwritten(tmp_path):
+    import pytest
+    pptx = make_pptx(tmp_path, classic())
+    acks_path(pptx).write_text("{не json", encoding="utf-8")
+    with pytest.raises(ValueError, match="не читается"):
+        add_ack(pptx, F1.key, "так задумано", "24.12.2026")
+    assert acks_path(pptx).read_text(encoding="utf-8") == "{не json"
