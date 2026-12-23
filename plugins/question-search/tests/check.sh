@@ -334,7 +334,7 @@ else
 
   check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
   check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
-  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.1"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.2"
   check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
     '.description | length > 0' 'len(d["description"]) > 0' "true"
   check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
@@ -453,6 +453,12 @@ else
   has_line() { # $1 — файл, $2 — строка целиком
     if grep -qxF -e "$2" "$1"; then ok "$3"; else fail "$3" "нет строки: $2"; fi
   }
+  # Windows: jq без -b пишет строки с CRLF — в командах скилла -b стоит у каждого вызова.
+  if grep -nE '(^|[^.a-z])jq -[a-zA-Z]' "$SKILL_MD" | grep -vE 'jq -b ' | grep -q .; then
+    fail "скилл: вызов jq без -b" "$(grep -nE '(^|[^.a-z])jq -[a-zA-Z]' "$SKILL_MD" | grep -vE 'jq -b ' | head -3)"
+  else
+    ok "скилл: у каждого вызова jq стоит -b (Windows)"
+  fi
   if ! command -v jq >/dev/null 2>&1; then
     fail "команды скилла: нет jq — проверить нечем"
   else
@@ -467,7 +473,7 @@ else
       "$Q11" "$Q12" "$Q13" > "$T/r1p1.json"
     printf '{"items":[%s},%s},%s}],"total":3043,"next_cursor":13,"last":false,"quota_left":8000}' "$Q11" "$Q12" "$Q13" > "$T/sr1.json"
 
-    summary=$(skill_command "jq -r --argjson a 0 --argjson b 20 ")
+    summary=$(skill_command "jq -b -r --argjson a 0 --argjson b 20 ")
     if [ -z "$summary" ]; then
       fail "сводка: команды нет в SKILL.md"
     else
@@ -509,11 +515,11 @@ else
       '{items: [range($a; $z) | {id: .}], total: $t, next_cursor: $c, quota_left: $l}' > "$T/g/$1"; }
     next_page() { # $1 — «q=1; p=2»; печатает вывод команды
       local cmd
-      cmd=$(skill_command 'q=1; p=2; f="ВРЕМ"; jq -n ')
+      cmd=$(skill_command 'q=1; p=2; f="ВРЕМ"; jq -b -n ')
       cmd=${cmd//$T/$T/g}
       ( eval "$1;${cmd#q=1; p=2;}" ) 2>&1
     }
-    if [ -z "$(skill_command 'q=1; p=2; f="ВРЕМ"; jq -n ')" ]; then
+    if [ -z "$(skill_command 'q=1; p=2; f="ВРЕМ"; jq -b -n ')" ]; then
       fail "«Дальше»: команды нет в SKILL.md"
     else
       mkdir -p "$T/g"
@@ -574,7 +580,7 @@ else
     fi
 
     # «Новый запрос»: тело первой страницы из черновика bQ.json — или СТОП, если предела мало.
-    new_cmd=$(skill_command 'q=1; f="ВРЕМ"; jq -n --arg q')
+    new_cmd=$(skill_command 'q=1; f="ВРЕМ"; jq -b -n --arg q')
     new_request() { # $1 — «q=N»; печатает вывод команды
       ( eval "$1;${new_cmd#q=1;}" ) 2>&1
     }
@@ -606,7 +612,7 @@ else
     fi
 
     # Полный просмотр: строка порции и счёт по scan.log.
-    line_cmd=$(skill_command 'n=1; f="ВРЕМ"; jq -r --arg n ')
+    line_cmd=$(skill_command 'n=1; f="ВРЕМ"; jq -b -r --arg n ')
     count_cmd=$(skill_command "awk '\$1==\"читал\"")
     if [ -z "$line_cmd" ] || [ -z "$count_cmd" ]; then
       fail "полный просмотр: нет команды строки порции или счёта"

@@ -44,6 +44,8 @@ TEZTAP, прочитать каждого, разложить по уровня�
   Никогда не добавляй `-v`, `--verbose`, `--trace`, `--trace-ascii`, `-i`, `-D`, `-K` и любые другие опции:
   часть из них печатает заголовки запроса вместе с ключом в чат. При сетевой ошибке не выясняй причину через
   curl — действуй по таблице «Ошибки».
+- В каждом вызове jq, в том числе своём, первым ставь `-b` (как в командах ниже): без него jq на Windows
+  дописывает к каждой строке лишний символ, и числа и номера вопросов перестают совпадать.
 
 ## Подготовка
 
@@ -53,7 +55,8 @@ TEZTAP, прочитать каждого, разложить по уровня�
    `/plugin configure teztap-question-search@teztap`, вставьте ключ в окно настройки, затем закройте и снова
    откройте Claude — ключ подхватится в новой сессии. Если ключа у вас нет, попросите его у разработчика». «jq
    нет» — остановись: «Для поиска нужна программа jq: на Mac она есть с macOS 15, иначе её ставят командой
-   `brew install jq`; не получается — напишите разработчику».
+   `brew install jq`; на Windows — командой `winget install --id jqlang.jq -e`, после неё закройте и откройте
+   Claude; не получается — напишите разработчику». Поставить её можешь и сам — после «да» пользователя.
 2. Создай временную папку: `mktemp -d`. Напечатанный путь — **ВРЕМ**; переменные оболочки между командами не
    сохраняются, поэтому подставляй путь в команды буквально. **Все свои файлы — только в ВРЕМ**: тела, ответы,
    сводки, списки. Своих скриптов не пиши, вне ВРЕМ ничего не создавай — кроме итогового Excel (шаг 9). Работа
@@ -82,7 +85,7 @@ TEZTAP, прочитать каждого, разложить по уровня�
 уже найденного. Тела следующих страниц делает команда «Дальше».
 
 ```
-q=1; f="ВРЕМ"; jq -n --arg q "$q" --slurpfile b "$f/b${q}.json" '[inputs | select(type == "object" and has("items") and has("quota_left")) | {ids: [.items[].id], quota_left}] as $all | ([$all[].ids[]] | unique | length) as $u | ($all | map(.quota_left) | min) as $left | if $left != null and $left < 20 + $u then "СТОП: предела не хватит — нужно до \(20 + $u) (страница и выгрузка найденного), осталось \($left)\n" | halt_error(1) else $b[0], ("тело готово: q\($q)p1.json · предел: \($left // "ещё не известен")\n" | halt_error(0)) end' "$f"/*.json > "$f/q${q}p1.json" || rm -f "$f/q${q}p1.json"
+q=1; f="ВРЕМ"; jq -b -n --arg q "$q" --slurpfile b "$f/b${q}.json" '[inputs | select(type == "object" and has("items") and has("quota_left")) | {ids: [.items[].id], quota_left}] as $all | ([$all[].ids[]] | unique | length) as $u | ($all | map(.quota_left) | min) as $left | if $left != null and $left < 20 + $u then "СТОП: предела не хватит — нужно до \(20 + $u) (страница и выгрузка найденного), осталось \($left)\n" | halt_error(1) else $b[0], ("тело готово: q\($q)p1.json · предел: \($left // "ещё не известен")\n" | halt_error(0)) end' "$f"/*.json > "$f/q${q}p1.json" || rm -f "$f/q${q}p1.json"
 ```
 
 ```
@@ -94,7 +97,7 @@ curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H 'Conten
 **Сводка — единственный способ читать ответ поиска.** Она показывает каждый вопрос целиком:
 
 ```
-jq -r --argjson a 0 --argjson b 20 '"всего \(.total) · на странице \(.items | length) · next_cursor \(.next_cursor)\(if has("last") then " · last \(.last)" else "" end) · quota_left \(.quota_left)", (.items | to_entries | .[$a:$b][] | (.key + 1) as $k | .value | "", "[\($k)] #\(.id) · \(.form) · \(.media | join(",") | if . == "" then "без медиа" else . end) · \(.placements | join("; "))\(if .tour_theme != "" then " · тур «\(.tour_theme)»" else "" end)", "В: \(.text)", "О: \(.answer)", (if .explanation != "" then "П: \(.explanation)" else empty end), (.options[] | "\(if .correct then "верный" else "неверный" end): \(.text)\(if .pair then " = \(.pair)" else "" end)"), ((.matched // [])[] | "совпало \(.field): \(.fragment)"), (if .passport == null then "описания нет" elif .passport.stale then "описание устарело" else (.passport | "суть: \(.gist)", (if .picture != "" then "картинка: \(.picture)" else empty end), "темы: \(.themes | join("; ")) | категории: \(.categories | join("; ")) | приёмы: \(.devices | join("; "))", (.links[] | "связь: \(.name) [\(.role)/\(.source)]\(if .about != "" then " — \(.about)" else "" end)\(if .source == "web" then " · \(.url) · «\(.quote)»\(if .aliases != [] then " · написания: \(.aliases | join("; "))" else "" end)" else "" end)")) end))' "ВРЕМ/r1p1.json" > "ВРЕМ/r1p1.txt"
+jq -b -r --argjson a 0 --argjson b 20 '"всего \(.total) · на странице \(.items | length) · next_cursor \(.next_cursor)\(if has("last") then " · last \(.last)" else "" end) · quota_left \(.quota_left)", (.items | to_entries | .[$a:$b][] | (.key + 1) as $k | .value | "", "[\($k)] #\(.id) · \(.form) · \(.media | join(",") | if . == "" then "без медиа" else . end) · \(.placements | join("; "))\(if .tour_theme != "" then " · тур «\(.tour_theme)»" else "" end)", "В: \(.text)", "О: \(.answer)", (if .explanation != "" then "П: \(.explanation)" else empty end), (.options[] | "\(if .correct then "верный" else "неверный" end): \(.text)\(if .pair then " = \(.pair)" else "" end)"), ((.matched // [])[] | "совпало \(.field): \(.fragment)"), (if .passport == null then "описания нет" elif .passport.stale then "описание устарело" else (.passport | "суть: \(.gist)", (if .picture != "" then "картинка: \(.picture)" else empty end), "темы: \(.themes | join("; ")) | категории: \(.categories | join("; ")) | приёмы: \(.devices | join("; "))", (.links[] | "связь: \(.name) [\(.role)/\(.source)]\(if .about != "" then " — \(.about)" else "" end)\(if .source == "web" then " · \(.url) · «\(.quote)»\(if .aliases != [] then " · написания: \(.aliases | join("; "))" else "" end)" else "" end)")) end))' "ВРЕМ/r1p1.json" > "ВРЕМ/r1p1.txt"
 ```
 
 Потом прочитай `ВРЕМ/r1p1.txt` инструментом Read. Первая строка — `всего` (найдено по запросу), `next_cursor`,
@@ -107,7 +110,7 @@ jq -r --argjson a 0 --argjson b 20 '"всего \(.total) · на страниц
 **Дальше — следующая страница только этой командой** (номер запроса после `q=`, номер новой страницы после `p=`):
 
 ```
-q=1; p=2; f="ВРЕМ"; jq -n --arg r "r${q}p" --slurpfile b "$f/q${q}p1.json" '[inputs | select(type == "object" and has("items")) | {n: (input_filename | split("/") | last), ids: [.items[].id], total, next_cursor, quota_left}] as $all | ($all | map(select(.n | startswith($r)))) as $t | ([$all[].ids[]] | unique | length) as $u | ($all | map(.quota_left) | min) as $left | if $t == [] then "СТОП: ответов этого запроса нет\n" | halt_error(1) else ($t[0].total - ([$t[].ids[]] | length)) as $rest | if any($t[]; .next_cursor == null) then "СТОП: страниц больше нет — запрос прочитан\n" | halt_error(1) elif $u + $rest > 300 then "СТОП: кандидатов будет \($u + $rest) — больше 300: не листай, сузь запрос\n" | halt_error(1) elif $left < $u + $rest then "СТОП: предела не хватит — нужно до \($u + $rest), осталось \($left)\n" | halt_error(1) else $b[0] + {cursor: ($t | map(.next_cursor) | max)} end end' "$f"/r*p*.json > "$f/q${q}p${p}.json" && echo "тело готово: q${q}p${p}.json" || rm -f "$f/q${q}p${p}.json"
+q=1; p=2; f="ВРЕМ"; jq -b -n --arg r "r${q}p" --slurpfile b "$f/q${q}p1.json" '[inputs | select(type == "object" and has("items")) | {n: (input_filename | split("/") | last), ids: [.items[].id], total, next_cursor, quota_left}] as $all | ($all | map(select(.n | startswith($r)))) as $t | ([$all[].ids[]] | unique | length) as $u | ($all | map(.quota_left) | min) as $left | if $t == [] then "СТОП: ответов этого запроса нет\n" | halt_error(1) else ($t[0].total - ([$t[].ids[]] | length)) as $rest | if any($t[]; .next_cursor == null) then "СТОП: страниц больше нет — запрос прочитан\n" | halt_error(1) elif $u + $rest > 300 then "СТОП: кандидатов будет \($u + $rest) — больше 300: не листай, сузь запрос\n" | halt_error(1) elif $left < $u + $rest then "СТОП: предела не хватит — нужно до \($u + $rest), осталось \($left)\n" | halt_error(1) else $b[0] + {cursor: ($t | map(.next_cursor) | max)} end end' "$f"/r*p*.json > "$f/q${q}p${p}.json" && echo "тело готово: q${q}p${p}.json" || rm -f "$f/q${q}p${p}.json"
 ```
 
 Она делает тело следующей страницы, а если листать нельзя — печатает «СТОП: …» и тела не делает; «СТОП» значит
@@ -168,8 +171,8 @@ curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H 'Conten
 ```
 
 Их тоже читай сводками (Read по файлу `.txt`):
-`jq -r '"категории: \(.categories | join("; "))", "приёмы: \(.devices | join("; "))", "описания: \(.passports)", (.tours[] | "тур \(.key) · №\(.deck) \(.tour) · \(.theme) · вопросов \(.questions)")' "ВРЕМ/topics.json" > "ВРЕМ/topics.txt"`;
-`jq -r '.items[] | "id \(.id) · номер \(.number) · \(.title) · вопросов \(.questions)"' "ВРЕМ/packages.json" > "ВРЕМ/packages.txt"`.
+`jq -b -r '"категории: \(.categories | join("; "))", "приёмы: \(.devices | join("; "))", "описания: \(.passports)", (.tours[] | "тур \(.key) · №\(.deck) \(.tour) · \(.theme) · вопросов \(.questions)")' "ВРЕМ/topics.json" > "ВРЕМ/topics.txt"`;
+`jq -b -r '.items[] | "id \(.id) · номер \(.number) · \(.title) · вопросов \(.questions)"' "ВРЕМ/packages.json" > "ВРЕМ/packages.txt"`.
 `описания` — вопросы банка: `ok` — описание действует, `stale` — устарело, `missing` — его нет, `empty` —
 пустой вопрос. `key` тура — для поля `tours`; `id` пакета — для поля `packages` (номер `null` — пакет без номера).
 
@@ -412,7 +415,7 @@ curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H 'Conten
 
    Порция списывает предел целиком: 100 вопросов — 100 из остатка. Не `200` — прочитай ошибку, удали файл
    (`rm -f "ВРЕМ/sr1.json"`), чтобы он не выглядел полученной порцией, и смотри «Ошибки». `200` — проверь, что
-   порция пришла целиком: `jq -e '.quota_left' "ВРЕМ/sr1.json" > /dev/null && echo целиком || echo оборвана`.
+   порция пришла целиком: `jq -b -e '.quota_left' "ВРЕМ/sr1.json" > /dev/null && echo целиком || echo оборвана`.
    «оборвана» — удали файл и запроси ту же порцию с тем же `cursor`, сначала сказав редактору: «порция пришла
    не целиком; запрашиваю её заново — это спишет ещё до 100 вопросов: обрывок использовать нельзя». `total`
    порции — вопросов в банке; пустая или короткая порция при `last false` бывает, если вопросы удалили во
@@ -431,7 +434,7 @@ curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H 'Conten
      строку, без запятых в конце строк: `{"id": 123, "level": "связано", "reason": "…"}`. Ничего не отобрано —
      файла не должно быть: `rm -f "ВРЕМ/rows-1.txt"`;
    - строку порции — этой командой; меняются только номер после `n=` и путь после `f=`:
-     `n=1; f="ВРЕМ"; jq -r --arg n "$n" --arg c "$(awk 'NF' "$f/rows-$n.txt" 2>/dev/null | wc -l | tr -d ' ')" '"порция \($n) пришло \(.items | length) отобрано \($c) total \(.total) next_cursor \(.next_cursor) last \(.last) quota_left \(.quota_left)"' "$f/sr$n.json" >> "$f/scan.log"`.
+     `n=1; f="ВРЕМ"; jq -b -r --arg n "$n" --arg c "$(awk 'NF' "$f/rows-$n.txt" 2>/dev/null | wc -l | tr -d ' ')" '"порция \($n) пришло \(.items | length) отобрано \($c) total \(.total) next_cursor \(.next_cursor) last \(.last) quota_left \(.quota_left)"' "$f/sr$n.json" >> "$f/scan.log"`.
 
    Пока строки «порция N» нет в `scan.log`, порция не закрыта, и её `rows-N.txt` не в счёт.
 8. **Счёт — командой, не в уме, после каждой порции**, даже если всё ясно из сводки: без его вывода
@@ -490,7 +493,7 @@ curl -q -sS --max-redirs 0 -H @"$HOME/.teztap/question-search.header" -H 'Conten
    проверь предел перед следующей порцией (п. 8). Дальше `quota_left` снова берётся из счёта.
 5. **Незакрытая порция M+1** (строки «порция M+1» в `scan.log` нет; строки `читал` по ней могут быть):
    - проверь, получена ли она целиком (подставь номер):
-     `jq -e '.quota_left' "ВРЕМ/srM+1.json" > /dev/null && echo целиком || echo оборвана`.
+     `jq -b -e '.quota_left' "ВРЕМ/srM+1.json" > /dev/null && echo целиком || echo оборвана`.
      «целиком» — порция уже оплачена, заново не запрашивай: удали её прежнее отобранное
      (`rm -f "ВРЕМ/rows-M+1.txt"`) и прочитай порцию целиком с первого вопроса (п. 6–7);
    - «оборвана» или файла нет — удали его (`rm -f`) и запроси порцию M+1 с `"cursor": <next_cursor>` (п. 5).
