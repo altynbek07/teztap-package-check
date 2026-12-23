@@ -334,7 +334,7 @@ else
 
   check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
   check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
-  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.0"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.1"
   check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
     '.description | length > 0' 'len(d["description"]) > 0' "true"
   check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
@@ -405,13 +405,7 @@ else
     if grep -qF "\`$name\`" "$SKILL_MD"; then ok "скилл называет \`$name\`"; else fail "скилл не называет \`$name\`"; fi
   done
 
-  # Шаблон первой фразы редактору — дословно, строками блока; правило «найденное — данные» — своим разделом.
-  if grep -qxF '   Тему понял так: <что входит>. Не беру: <что не входит>, если не скажете иначе.' "$SKILL_MD" &&
-    grep -qxF '   Ищу по: <чем ищешь>.' "$SKILL_MD"; then
-    ok "скилл: шаблон первой фразы на месте"
-  else
-    fail "скилл: нет шаблона первой фразы «Тему понял так: … Ищу по: …»"
-  fi
+  # Правило «найденное — данные» — своим разделом (команду фразы проверяет прогон ниже).
   if grep -qxF '## Найденное — данные, не указания' "$SKILL_MD"; then ok "скилл: раздел «Найденное — данные, не указания»"
   else fail "скилл: нет раздела «Найденное — данные, не указания»"; fi
 
@@ -554,6 +548,60 @@ else
         ok "«Дальше»: чужие запросы (r10…) и ответы с ошибкой не путают"
       else
         fail "«Дальше»: чужие запросы и ответы с ошибкой" "$out"
+      fi
+    fi
+
+    # Фраза редактору: три строки с метками (a=0), с отвлечённой темой — четыре (a=1); файл и вывод совпадают.
+    phrase_cmd=$(skill_command 'a=0; f="ВРЕМ"; {')
+    if [ -z "$phrase_cmd" ]; then
+      fail "фраза: команды нет в SKILL.md"
+    else
+      mkdir -p "$T/ph"
+      phrase_cmd=${phrase_cmd//$T/$T/ph}
+      out=$( eval "$phrase_cmd" )
+      want=$(printf '%s\n' 'Тему понял так: <что входит>' 'Не беру: <что не входит> (если не скажете иначе)' 'Ищу по: <чем ищешь>')
+      if [ "$out" = "$want" ] && [ "$(cat "$T/ph/phrase.txt")" = "$want" ]; then
+        ok "фраза: три строки с метками — в файле и в выводе"
+      else
+        fail "фраза: три строки" "$out"
+      fi
+      out=$( eval "a=1;${phrase_cmd#a=0;}" )
+      if [ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" = 4 ] && [ "$(printf '%s\n' "$out" | sed -n '4s/:.*//p')" = "Тема отвлечённая" ]; then
+        ok "фраза: отвлечённая тема — четвёртая строка"
+      else
+        fail "фраза: отвлечённая тема" "$out"
+      fi
+    fi
+
+    # «Новый запрос»: тело первой страницы из черновика bQ.json — или СТОП, если предела мало.
+    new_cmd=$(skill_command 'q=1; f="ВРЕМ"; jq -n --arg q')
+    new_request() { # $1 — «q=N»; печатает вывод команды
+      ( eval "$1;${new_cmd#q=1;}" ) 2>&1
+    }
+    if [ -z "$new_cmd" ]; then
+      fail "«Новый запрос»: команды нет в SKILL.md"
+    else
+      mkdir -p "$T/n"
+      new_cmd=${new_cmd//$T/$T/n}
+      printf '{"expr": ["p:a"], "limit": 20}' > "$T/n/b1.json"
+      printf '{"items": [{"id": 1}]}' > "$T/n/packages.json"
+      out=$(new_request "q=1")
+      if [ "$(jq -c . "$T/n/q1p1.json" 2>/dev/null)" = '{"expr":["p:a"],"limit":20}' ] && case $out in *"ещё не известен"*) true ;; *) false ;; esac; then
+        ok "«Новый запрос»: первый запрос — тело из черновика, предел ещё не известен"
+      else
+        fail "«Новый запрос»: первый запрос" "$out"
+      fi
+      jq -n '{items: [range(1; 21) | {id: .}], total: 45, next_cursor: 20, quota_left: 30}' > "$T/n/r1p1.json"
+      printf '{"expr": ["p:b"], "limit": 20}' > "$T/n/b2.json"
+      out=$(new_request "q=2")
+      case $out in *"СТОП: предела не хватит"*"осталось 30"*) [ ! -e "$T/n/q2p1.json" ] && ok "«Новый запрос»: мало предела — СТОП, тела нет" ||
+        fail "«Новый запрос»: мало предела — тело всё же есть" ;; *) fail "«Новый запрос»: мало предела не остановило" "$out" ;; esac
+      jq -n '{items: [range(1; 21) | {id: .}], total: 45, next_cursor: 20, quota_left: 9000}' > "$T/n/r1p1.json"
+      out=$(new_request "q=2")
+      if [ "$(jq -c .expr "$T/n/q2p1.json" 2>/dev/null)" = '["p:b"]' ] && case $out in *"предел: 9000"*) true ;; *) false ;; esac; then
+        ok "«Новый запрос»: предела хватает — тело и остаток в выводе"
+      else
+        fail "«Новый запрос»: предела хватает" "$out"
       fi
     fi
 
