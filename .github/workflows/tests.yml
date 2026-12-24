@@ -1,6 +1,7 @@
-# Тесты обоих плагинов при каждом пуше и pull request. «Проверка пакета» — на Linux, macOS и Windows
-# (редакторы работают на Mac и Windows). Проверки «Поиска вопросов» — bash-скрипт; на Windows он идёт
-# в Git Bash, как у редактора.
+# Тесты обоих плагинов при каждом пуше и pull request — на Linux, macOS и Windows (редакторы работают
+# на Mac и Windows). Проверки «Поиска вопросов» — bash-скрипт; на Windows он идёт в Git Bash, как
+# у редактора. Оба плагина — в одной задаче на систему: двум задачам сразу GitHub машину с macOS
+# не давал, вторая висела в очереди 15 минут и отменялась.
 name: tests
 on:
   push:
@@ -9,7 +10,7 @@ on:
 permissions:
   contents: read
 jobs:
-  package-check:
+  plugins:
     strategy:
       fail-fast: false
       matrix:
@@ -21,17 +22,12 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --quiet pytest lxml
-      - run: python -m pytest -q
+      - name: Проверка пакета
+        run: python -m pytest -q
         working-directory: plugins/package-check
-  question-search:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: bash plugins/question-search/tests/check.sh
+      - name: Поиск вопросов
+        if: always()
+        run: bash plugins/question-search/tests/check.sh
         shell: bash
   versions:
     runs-on: ubuntu-latest
