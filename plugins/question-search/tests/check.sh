@@ -359,7 +359,7 @@ else
 
   check_value "plugin.json: name" "$PLUGIN_JSON" '.name' 'd["name"]' "teztap-question-search"
   check_value "plugin.json: displayName" "$PLUGIN_JSON" '.displayName' 'd["displayName"]' "TEZTAP: поиск вопросов"
-  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.3"
+  check_value "plugin.json: version" "$PLUGIN_JSON" '.version' 'd["version"]' "0.3.4"
   check_value "plugin.json: description не пустое" "$PLUGIN_JSON" \
     '.description | length > 0' 'len(d["description"]) > 0' "true"
   check_value "plugin.json: в userConfig только api_key" "$PLUGIN_JSON" \
@@ -627,6 +627,16 @@ else
       out=$(new_request "q=2")
       case $out in *"СТОП: предела не хватит"*"осталось 30"*) [ ! -e "$T/n/q2p1.json" ] && ok "«Новый запрос»: мало предела — СТОП, тела нет" ||
         fail "«Новый запрос»: мало предела — тело всё же есть" ;; *) fail "«Новый запрос»: мало предела не остановило" "$out" ;; esac
+      # Остатка хватает на страницу и на выгрузку уже найденного, но не на выгрузку новой страницы: 20 найдено,
+      # страница 20, выгрузка до 40 — нужно 60.
+      jq -n '{items: [range(1; 21) | {id: .}], total: 45, next_cursor: 20, quota_left: 59}' > "$T/n/r1p1.json"
+      out=$(new_request "q=2")
+      case $out in *"СТОП: предела не хватит — нужно до 60"*) [ ! -e "$T/n/q2p1.json" ] && ok "«Новый запрос»: запас на выгрузку новой страницы" ||
+        fail "«Новый запрос»: запас на выгрузку — тело всё же есть" ;; *) fail "«Новый запрос»: остаток 59 при нужных 60 не остановил" "$out" ;; esac
+      jq -n '{items: [range(1; 21) | {id: .}], total: 45, next_cursor: 20, quota_left: 60}' > "$T/n/r1p1.json"
+      out=$(new_request "q=2")
+      if [ -e "$T/n/q2p1.json" ]; then ok "«Новый запрос»: остатка ровно хватает — тело есть"; rm -f "$T/n/q2p1.json"
+      else fail "«Новый запрос»: остаток 60 при нужных 60 остановил" "$out"; fi
       jq -n '{items: [range(1; 21) | {id: .}], total: 45, next_cursor: 20, quota_left: 9000}' > "$T/n/r1p1.json"
       out=$(new_request "q=2")
       if [ "$(jq -b -c .expr "$T/n/q2p1.json" 2>/dev/null)" = '["p:b"]' ] && case $out in *"предел: 9000"*) true ;; *) false ;; esac; then
